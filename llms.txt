@@ -24,4 +24,4 @@
 - /run-branch-flow: runBranchFlow(environment, write): the branch-flow action (BRANCH, TARGET, PRODUCTION_BRANCH, INTEGRATION_BRANCH) → exit code
 - /run-branch-domain: runBranchDomain(environment, write, fetch?): the branch-domain action (adds or removes <feature>.development.<BASE_DOMAIN> on Vercel) → exit code
 ## License
-Sharadox Open Source License 0.2.0: LICENSE.md names it and links the Portuguese original (source/license/portuguese.md, binding) and the English translation (source/license/english.md).
+Sharadox Open Source License 0.3.0: LICENSE.md names it and links the Portuguese original (source/license/portuguese.md, binding) and the English translation (source/license/english.md).
