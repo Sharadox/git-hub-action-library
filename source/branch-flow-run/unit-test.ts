@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { runBranchFlow } from "@sharadox/git-hub-action-library/run-branch-flow";
+import { runBranchFlow } from "@sharadox/git-hub-action-library/branch-flow-run";
 
 test("checks the branch and target from the action's environment", () => {
   const write = vi.fn();

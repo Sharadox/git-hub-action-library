@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { runBranchDomain } from "@sharadox/git-hub-action-library/run-branch-domain";
+import { runBranchDomain } from "@sharadox/git-hub-action-library/branch-domain-run";
 
 const environment = {
   EVENT: "create",

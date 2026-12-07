@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
-import { runDistTag, runPrerelease } from "@sharadox/git-hub-action-library/run-prerelease";
+import { runDistTag, runPrerelease } from "@sharadox/git-hub-action-library/prerelease-run";
 
 const files = (manifest: object) => {
   const written: string[] = [];
@@ -37,7 +37,7 @@ test("publishes nothing from other branches, private packages or features npm ca
   expect(runPrerelease({}, write, fake)).toBe(0);
 });
 
-test("names a deleted feature's tag for removal, keeping development's and the others'", () => {
+test("names a deleted feature's tag to delete, keeping development's and the others'", () => {
   const write = vi.fn();
   const fake = files({ name: "@sharadox/web-library", version: "1.0.0" });
   expect(runDistTag({ BRANCH: "hero.development" }, write, fake)).toBe(0);
