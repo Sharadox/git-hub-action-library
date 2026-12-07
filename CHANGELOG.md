@@ -13,3 +13,35 @@ Prerelease cleanup removes a feature's npm tag with Trusted Publishing when no t
 ## 0.2.1
 
 Verify installs only Chromium on the self-hosted runner (its system libraries are installed already; `--with-deps` failed there on every run), and gives the npm token to the install alone through a settings file it removes, instead of a token setting every later step warned about.
+
+## 0.2.0
+
+- Prereleases: development and feature branches publish to npm under their own tag (0.2.0) (#15)
+
+## 0.1.6
+
+- Third-party actions pinned to commits; security policy (0.1.6) (#11)
+
+## 0.1.5
+
+- A deleted branch removes only its domain (0.1.5) (#9)
+
+## 0.1.4
+
+- A deleted branch leaves no deployments behind (0.1.4) (#7)
+
+## 0.1.3
+
+- Check engines follows the Node.js LTS; American English (0.1.3) (#5)
+
+## 0.1.2
+
+- Install Chromium alone when the package mirrors are down (0.1.2) (#3)
+
+## 0.1.1
+
+- Retry the browser install (0.1.1) (#1)
+
+## 0.1.0
+
+- Reusable actions for the index / development / <feature>.development flow (0.1.0)
