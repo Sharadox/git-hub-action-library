@@ -1,5 +1,5 @@
-name: Prerelease cleanup
-description: "When a <feature>.development branch is deleted, removes the npm dist-tag its prereleases went under (the versions stay, as npm keeps them). development's tag stays. The calling job needs id-token: write for npm Trusted Publishing."
+name: Prerelease delete
+description: "When a <feature>.development branch is deleted, deletes the npm dist-tag its prereleases went under (the versions stay, as npm keeps them). development's tag stays. The calling job needs id-token: write for npm Trusted Publishing."
 inputs:
   npm-token:
     description: "An npm token allowed to change this package's dist-tags. Leave empty to use npm Trusted Publishing (its configuration must allow npm dist-tag; the calling job needs id-token: write)."
@@ -14,8 +14,8 @@ runs:
       id: tag
       shell: bash
       env: { BRANCH: "${{ github.event.ref }}" }
-      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/run-dist-tag/entry/index.ts"
-    - name: Remove it
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/dist-tag-run/entry/index.ts"
+    - name: Delete the tag
       if: steps.tag.outputs.tag != ''
       shell: bash
       env:

@@ -32,7 +32,7 @@ runs:
       env: { TAG: "${{ github.ref_name }}", PRODUCTION_BRANCH: "${{ inputs.production-branch }}" }
       run: |
         if git merge-base --is-ancestor "$GITHUB_SHA" "origin/$PRODUCTION_BRANCH"; then export ON_PRODUCTION=true; else export ON_PRODUCTION=false; fi
-        node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/run-release-check/entry/index.ts"
+        node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/release-check-run/entry/index.ts"
     - name: Install
       shell: bash
       env: { HUSKY: "0" }

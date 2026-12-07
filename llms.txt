@@ -8,7 +8,7 @@
 - `Sharadox/git-hub-action-library/branch-domain@v0.1.0`: on create/delete of `<feature>.development`, adds/removes `<feature>.development.<base-domain>` on Vercel. Inputs: base-domain (empty = skip), integration-branch, vercel-project-id, vercel-team-id, vercel-token.
 - `Sharadox/git-hub-action-library/publish@v0.1.0`: on tag `v<version>` on production, checks, publishes to npm (Trusted Publishing when npm-token is empty; provenance for public), creates a GitHub release. Job needs `permissions: { contents: write, id-token: write }`.
 - `Sharadox/git-hub-action-library/prerelease@v0.2.0`: on a push to `development` or `<feature>.development`, writes `<version>-<tag>.<run>` into package.json (tag: `development` or the feature's name; feature names must start with a letter and not be `latest`), runs `turbo run <tasks>` (default build) and publishes under that npm dist-tag (provenance when public). Inputs: tasks, npm-token (empty = Trusted Publishing), turborepo-*. Job needs `permissions: { contents: read, id-token: write }`.
-- `Sharadox/git-hub-action-library/prerelease-cleanup@v0.2.0`: on delete of `<feature>.development`, `npm dist-tag rm <name> <feature>` (versions stay; development's tag stays). Inputs: npm-token (empty = Trusted Publishing: its configuration must allow npm dist-tag; npm 11.21 is installed). Job needs `permissions: { id-token: write }`.
+- `Sharadox/git-hub-action-library/prerelease-delete@v0.3.0` (called `prerelease-cleanup` up to v0.2.2): on delete of `<feature>.development`, `npm dist-tag rm <name> <feature>` (versions stay; development's tag stays). Inputs: npm-token (empty = Trusted Publishing: its configuration must allow npm dist-tag; npm 11.21 is installed). Job needs `permissions: { id-token: write }`.
 
 ## Functions (npm: @sharadox/git-hub-action-library)
 - branch: parseBranch(branch, names?) → { kind: "production" | "integration" | "feature" (feature) | "dependabot" | "invalid" }; DEFAULT_BRANCH_NAMES = { production: "index", integration: "development" }
@@ -18,10 +18,10 @@
 - vercel-domain: updateBranchDomain({ event: "create" | "delete", domain, branch, project, team, token, fetch? })
 - action-output: reportErrors(errors, write) → exit code; reportNotice(message, write)
 - prerelease: distTagOf(branch) → "development" | feature | null (throws for version-like feature names or "latest"); prereleaseOf({ branch, version, run }) → { version: "<version>-<tag>.<run>", tag } | null
-- run-prerelease: runPrerelease(environment, write, files?) (BRANCH, RUN; writes package.json, outputs version, tag, name); runDistTag(environment, write, files?) (BRANCH; outputs tag, name of a deleted feature)
+- prerelease-run: runPrerelease(environment, write, files?) (BRANCH, RUN; writes package.json, outputs version, tag, name); runDistTag(environment, write, files?) (BRANCH; outputs tag, name of a deleted feature)
+- release-check-run: runReleaseCheck(environment, write, readPackage?): the publish action's tag check (TAG, ON_PRODUCTION) → exit code
+- branch-flow-run: runBranchFlow(environment, write): the branch-flow action (BRANCH, TARGET, PRODUCTION_BRANCH, INTEGRATION_BRANCH) → exit code
+- branch-domain-run: runBranchDomain(environment, write, fetch?): the branch-domain action (adds or removes <feature>.development.<BASE_DOMAIN> on Vercel) → exit code
 
-- /run-release-check: runReleaseCheck(environment, write, readPackage?): the publish action's tag check (TAG, ON_PRODUCTION) → exit code
-- /run-branch-flow: runBranchFlow(environment, write): the branch-flow action (BRANCH, TARGET, PRODUCTION_BRANCH, INTEGRATION_BRANCH) → exit code
-- /run-branch-domain: runBranchDomain(environment, write, fetch?): the branch-domain action (adds or removes <feature>.development.<BASE_DOMAIN> on Vercel) → exit code
 ## License
 Sharadox Open Source License 0.3.0: LICENSE.md names it and links the Portuguese original (source/license/portuguese.md, binding) and the English translation (source/license/english.md).

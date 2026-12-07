@@ -4,7 +4,7 @@ The guide for any agent (or person) working in this repository. It is vendor-neu
 
 ## What it is for
 
-Reusable GitHub Actions for the Sharadox branch flow (index, development, <feature>.development): branch-name checks, verification with pnpm and Turborepo, branch domains on Vercel and npm publishing.
+Reusable GitHub Actions for the Sharadox branch flow (index, development, <feature>.development): check branch names, verify with pnpm and Turborepo, serve branch domains on Vercel and publish to npm.
 
 ## Layout
 

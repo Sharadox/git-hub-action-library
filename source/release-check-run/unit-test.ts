@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { runReleaseCheck } from "@sharadox/git-hub-action-library/run-release-check";
+import { runReleaseCheck } from "@sharadox/git-hub-action-library/release-check-run";
 
 const packageJson = (fields: object) => () => JSON.stringify({ version: "1.0.0", ...fields });
 

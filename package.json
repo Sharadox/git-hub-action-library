@@ -1,7 +1,7 @@
 {
   "name": "@sharadox/git-hub-action-library",
-  "version": "0.2.2",
-  "description": "Reusable GitHub Actions for the Sharadox branch flow (index, development, <feature>.development): branch-name checks, verification with pnpm and Turborepo, branch domains on Vercel and npm publishing.",
+  "version": "0.3.0",
+  "description": "Reusable GitHub Actions for the Sharadox branch flow (index, development, <feature>.development): check branch names, verify with pnpm and Turborepo, serve branch domains on Vercel and publish to npm.",
   "private": false,
   "license": "SEE LICENSE IN LICENSE.md",
   "author": "Sharadox <contact@sharadox.com>",

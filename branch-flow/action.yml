@@ -19,4 +19,4 @@ runs:
         TARGET: ${{ github.base_ref }}
         PRODUCTION_BRANCH: ${{ inputs.production-branch }}
         INTEGRATION_BRANCH: ${{ inputs.integration-branch }}
-      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/run-branch-flow/entry/index.ts"
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/branch-flow-run/entry/index.ts"
