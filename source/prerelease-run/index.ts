@@ -48,8 +48,8 @@ export function runPrerelease(environment: Environment, write: Write, files = DE
 }
 
 /**
- * The prerelease cleanup's step, when a branch is deleted: outputs the dist-tag its prereleases went under (`tag`) and
- * the package's `name`, so the tag can be removed; nothing for branches without prereleases. Returns the exit code.
+ * The prerelease-delete action's first step, when a branch is deleted: outputs the dist-tag its prereleases went under (`tag`) and
+ * the package's `name`, so the tag can be deleted; nothing for branches without prereleases. Returns the exit code.
  */
 export function runDistTag(environment: Environment, write: Write, files = DEFAULT_FILES(environment)): number {
   let tag;

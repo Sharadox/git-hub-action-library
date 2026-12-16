@@ -31,4 +31,4 @@ runs:
         VERCEL_PROJECT_ID: ${{ inputs.vercel-project-id }}
         VERCEL_TEAM_ID: ${{ inputs.vercel-team-id }}
         VERCEL_TOKEN: ${{ inputs.vercel-token }}
-      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/run-branch-domain/entry/index.ts"
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/branch-domain-run/entry/index.ts"

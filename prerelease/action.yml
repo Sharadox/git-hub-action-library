@@ -27,7 +27,7 @@ runs:
       id: prerelease
       shell: bash
       env: { BRANCH: "${{ github.ref_name }}", RUN: "${{ github.run_number }}" }
-      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/run-prerelease/entry/index.ts"
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/prerelease-run/entry/index.ts"
     - name: Install
       if: steps.prerelease.outputs.tag != ''
       shell: bash
