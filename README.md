@@ -88,7 +88,9 @@ jobs:
       - uses: Sharadox/git-hub-action-library/publish@v0.1.0
 ```
 
-All inputs, with defaults, are in each action's `action.yml`. Every secret and variable belongs to the calling repository; none is shared between repositories.
+A repository that installs private packages passes its read-only `npm-install-token` to `verify`, `prerelease` and
+`publish` alike: each gives it to the install step alone (the publish step gets `npm-token`). All inputs, with defaults,
+are in each action's `action.yml`. Every secret and variable belongs to the calling repository; none is shared between repositories.
 
 ## The code behind the actions
 

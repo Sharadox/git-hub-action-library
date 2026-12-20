@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/git-hub-action-library`, newest first.
 
+## 0.4.0
+
+prerelease and publish take npm-install-token, a read-only token for private dependencies, given to the install step alone.
+
 ## 0.3.0
 
 Actions and modules named by their verb, object then verb. The root action `prerelease-cleanup` is now `prerelease-delete` (named Prerelease delete; its last step is Delete the tag); tags up to v0.2.2 keep the old folder. The tool's workflow generator (`sharadox-tool/source/workflow-file`, `uses: …/prerelease-cleanup@…`) must switch to `prerelease-delete` together with the next released tag. Entry modules renamed: `run-branch-domain` → `branch-domain-run`, `run-branch-flow` → `branch-flow-run`, `run-dist-tag` → `dist-tag-run`, `run-prerelease` → `prerelease-run`, `run-release-check` → `release-check-run` (export paths change; function names stay).
