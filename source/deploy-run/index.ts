@@ -102,7 +102,8 @@ export async function runDeploy(environment: Environment, write: Write, system: 
       }
     }
     system.writeText(".vercel/project.json", projectFile);
-    const variables = { ...environment, ...plan.environment };
+    // The CLI reads the project from the environment only with its team beside it (VERCEL_ORG_ID).
+    const variables = { ...environment, ...plan.environment, VERCEL_ORG_ID: team };
     const cli = ["--yes", `vercel@${VERCEL_VERSION}`];
     const build = system.run("npx", [...cli, ...plan.buildArguments], { environment: variables });
     if (build.status !== 0) throw new Error(`vercel build failed (exit code ${build.status}).`);

@@ -80,6 +80,9 @@ describe("runDeploy", () => {
       VERCEL_GIT_COMMIT_REF: "login.development",
       VERCEL_BRANCH_URL: "login.development.sharadox.com",
       VERCEL_TOKEN: "secret",
+      // The CLI takes the project from the environment only with its team beside it.
+      VERCEL_PROJECT_ID: "prj_1",
+      VERCEL_ORG_ID: "team_1",
     });
     const deploy = calls.find((call) => call.args.includes("deploy"))!;
     expect(deploy.args.slice(0, 5)).toEqual(["--yes", `vercel@${VERCEL_VERSION}`, "deploy", "--prebuilt", "--json"]);
