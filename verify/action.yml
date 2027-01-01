@@ -43,15 +43,9 @@ runs:
         '
     - name: Install
       shell: bash
-      env: { HUSKY: "0", NODE_AUTH_TOKEN: "${{ inputs.npm-install-token }}" }
-      # The npm token reaches the install alone, through a settings file that is removed right after (on the
-      # self-hosted runner the work folder stays between runs).
-      run: |
-        if [ -z "$NODE_AUTH_TOKEN" ]; then pnpm install --frozen-lockfile; exit; fi
-        settings="$RUNNER_TEMP/install-$GITHUB_RUN_ID.npmrc"
-        printf '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' > "$settings"
-        trap 'rm -f "$settings"' EXIT
-        NPM_CONFIG_USERCONFIG="$settings" pnpm install --frozen-lockfile
+      env: { NODE_AUTH_TOKEN: "${{ inputs.npm-install-token }}" }
+      # The npm token reaches the install alone (install-run: a settings file naming it, removed right after).
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/install-run/entry/index.ts"
     - name: Install the browser
       if: inputs.browser == 'true'
       shell: bash

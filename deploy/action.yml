@@ -1,0 +1,43 @@
+name: Deploy
+description: Builds the pushed branch once and deploys that build to Vercel (vercel build, then vercel deploy --prebuilt) - index to production, development and each feature to a preview on its own domain - so Vercel never builds.
+inputs:
+  base-domain:
+    description: The site's production domain (its BASE_DOMAIN); empty keeps Vercel's own addresses.
+    default: ""
+  vercel-project-id:
+    description: The Vercel project (prj_…).
+    default: ""
+  vercel-team-id:
+    description: The Vercel team (team_…).
+    default: ""
+  vercel-token:
+    description: A Vercel token allowed to deploy the project.
+    default: ""
+  npm-install-token:
+    description: A read-only npm token for private packages (empty when every dependency is public).
+    default: ""
+  force:
+    description: '"true" deploys even a build that is the same as the branch''s last deployment (a run started by hand).'
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with: { node-version-file: .node-version, cache: pnpm }
+    - name: Install
+      shell: bash
+      env: { NODE_AUTH_TOKEN: "${{ inputs.npm-install-token }}" }
+      # The npm token reaches the install alone (install-run: a settings file naming it, removed right after).
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/install-run/entry/index.ts"
+    - name: Build and deploy
+      shell: bash
+      env:
+        BASE_DOMAIN: ${{ inputs.base-domain }}
+        VERCEL_PROJECT_ID: ${{ inputs.vercel-project-id }}
+        VERCEL_TEAM_ID: ${{ inputs.vercel-team-id }}
+        VERCEL_TOKEN: ${{ inputs.vercel-token }}
+        FORCE: ${{ inputs.force }}
+      # The Vercel CLI reads VERCEL_TOKEN itself: the token never reaches a command line.
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/deploy-run/entry/index.ts"

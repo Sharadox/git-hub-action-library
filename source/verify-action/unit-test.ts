@@ -17,11 +17,11 @@ test("installs only Chromium on the self-hosted runner, whose system libraries a
   expect(browser).toContain("playwright install --with-deps chromium");
 });
 
-test("gives the npm token to the install alone, in a settings file it removes afterwards", () => {
+test("gives the npm token to the install alone, through the shared install step", () => {
   expect(action).not.toContain("registry-url");
   const install = step("Install");
   expect(install).toContain('NODE_AUTH_TOKEN: "${{ inputs.npm-install-token }}"');
-  expect(install).toContain("NPM_CONFIG_USERCONFIG");
-  expect(install).toMatch(/rm -f "\$settings"/);
+  // install-run writes the settings file naming the variable and removes it afterwards (its own tests).
+  expect(install).toContain("source/install-run/entry/index.ts");
   expect(step("Run the checks")).not.toContain("NODE_AUTH_TOKEN");
 });
