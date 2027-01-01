@@ -18,7 +18,10 @@ const API = "https://api.vercel.com";
 interface DeployAnswer {
   status?: string;
   message?: string;
+  /** The deployment (the CLI's answer in non-interactive mode). */
   deployment?: { url?: string };
+  /** The deployment's address, in older answers. */
+  url?: string;
 }
 
 /** The hash of what a build is made from: Turborepo's build task hash, or the commit's tree without a build. */
@@ -117,10 +120,14 @@ export async function runDeploy(environment: Environment, write: Write, system: 
     } catch {
       deployed = { status: "error", message: `exit code ${deploy.status}.` };
     }
-    if (deployed.status === "error" || !deployed.deployment?.url) {
-      throw new Error(`vercel deploy failed: ${deployed.message}`);
+    if (deployed.status === "error") throw new Error(`vercel deploy failed: ${deployed.message}`);
+    const host = deployed.deployment?.url ?? deployed.url;
+    if (!host) {
+      // The answer holds addresses and states only, never a secret: logged so a new answer's shape can be read.
+      write(`The Vercel CLI answered: ${deploy.output.trim()}`);
+      throw new Error("vercel deploy failed: no deployment address in its answer.");
     }
-    const url = `https://${deployed.deployment.url}`;
+    const url = host.startsWith("https://") ? host : `https://${host}`;
     const address = plan.address ?? url;
     reportNotice(`${branch} is deployed on ${address}${plan.target === "preview" ? " (Vercel team only)" : ""}`, write);
     if (environment.GITHUB_STEP_SUMMARY) {

@@ -25,7 +25,7 @@ const response = (body: unknown, ok = true) => ({
 });
 const deployed = JSON.stringify({
   status: "ok",
-  deployment: { url: "sharadox-web-application-abc-sharadox.vercel.app", readyState: "READY" },
+  deployment: { url: "https://sharadox-web-application-abc-sharadox.vercel.app", readyState: "READY" },
 });
 
 /** A system where the site has a build script and vercel.json, and the branch's last deployment differs. */
@@ -267,6 +267,28 @@ describe("runDeploy", () => {
     const write4 = vi.fn();
     expect(await runDeploy(environment, write4, silent.value)).toBe(1);
     expect(write4).toHaveBeenCalledWith("::error::vercel deploy failed: exit code 2.");
+  });
+
+  test("reads the deployment's address in either of the CLI's answers, and logs an answer it can't read", async () => {
+    const answered = (output: string) =>
+      system({
+        run: vi.fn((_, args) =>
+          args.includes("deploy")
+            ? { status: 0, output }
+            : { status: 0, output: JSON.stringify({ tasks: [{ task: "build", hash: "h" }] }) },
+        ),
+      }).value;
+    const write = vi.fn();
+    expect(
+      await runDeploy({ ...environment, BASE_DOMAIN: "" }, write, answered(JSON.stringify({ url: "bare.vercel.app" }))),
+    ).toBe(0);
+    expect(write).toHaveBeenCalledWith(
+      "::notice::login.development is deployed on https://bare.vercel.app (Vercel team only)",
+    );
+    const unreadable = vi.fn();
+    expect(await runDeploy(environment, unreadable, answered(JSON.stringify({ status: "ok" })))).toBe(1);
+    expect(unreadable).toHaveBeenCalledWith('The Vercel CLI answered: {"status":"ok"}');
+    expect(unreadable).toHaveBeenCalledWith("::error::vercel deploy failed: no deployment address in its answer.");
   });
 
   test("a vercel.json that would build again is refused before anything runs", async () => {
