@@ -33,8 +33,8 @@ from GitHub, so no prerelease ever goes to npm. Before the install, the link ste
   checked out, built against the libraries linked below it (their own dependencies first), packed into
   `../library-link/<repository>-<key>.tgz` (the key: its commit and its package.json) and the repository's
   package.json points at it (`file:`), in the run's checkout only; the install then updates the lockfile;
-- a library whose branch is exactly its last release (the same files as its `v<version>` tag, workflows aside) is taken from npm at that
-  version;
+- a library whose branch is exactly its last release (the same files as its `v<version>` tag, workflows aside) stays as the lockfile has
+  it, as on index;
 - a dependent held on an older line (`^0.32.6` when 0.54.1 is out) stays at its locked release;
 - on `index` (and tags, and Dependabot's branches) everything comes from npm as locked.
 
