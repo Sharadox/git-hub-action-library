@@ -118,8 +118,7 @@ describe("createGitLinkSystem", () => {
       [
         /ssh-agent -a/,
         {
-          output:
-            "SSH_AUTH_SOCK=/work/agent/private.sock; export SSH_AUTH_SOCK;\nSSH_AGENT_PID=42; export SSH_AGENT_PID;\n",
+          output: "SSH_AUTH_SOCK=/work/agent/0.sock; export SSH_AUTH_SOCK;\nSSH_AGENT_PID=42; export SSH_AGENT_PID;\n",
         },
       ],
       [/ls-remote/, { output: "a1\trefs/heads/development\n" }],
@@ -132,12 +131,28 @@ describe("createGitLinkSystem", () => {
     expect(inputs).toEqual(["PRIVATE KEY\n"]);
     expect(texts["/work/known_hosts"]).toBe(`${GITHUB_HOST_KEY}\n`);
     expect(calls).toEqual([
-      "$ ssh-agent -a /work/agent/private.sock",
-      "$ ssh-add -q - | SSH_AUTH_SOCK=/work/agent/private.sock",
-      "$ git ls-remote git@github.com:Sharadox/private.git | SSH_AUTH_SOCK=/work/agent/private.sock",
-      "$ git ls-remote git@github.com:Sharadox/private.git | SSH_AUTH_SOCK=/work/agent/private.sock",
+      "$ ssh-agent -a /work/agent/0.sock",
+      "$ ssh-add -q - | SSH_AUTH_SOCK=/work/agent/0.sock",
+      "$ git ls-remote git@github.com:Sharadox/private.git | SSH_AUTH_SOCK=/work/agent/0.sock",
+      "$ git ls-remote git@github.com:Sharadox/private.git | SSH_AUTH_SOCK=/work/agent/0.sock",
       "$ ssh-agent -k | SSH_AGENT_PID=42",
     ]);
+  });
+
+  test("an agent's socket is numbered, so its path stays within a Unix socket's 107 bytes", async () => {
+    // A runner's temporary folder with a seven-digit process id, and a long private repository's name.
+    const folder = "/home/actions-runner/runner-1/_work/_temp/library-link-1038168";
+    const repository = "luis-pires-decor-brand-web-library";
+    const { spawn, calls } = shell([[/ssh-agent -a/, { output: "SSH_AGENT_PID=42;\n" }]]);
+    const system = createGitLinkSystem(
+      { ...options, folder, deployKeys: { [repository]: "KEY" } },
+      spawn,
+      disk().files,
+    );
+    await system.references(repository);
+    const socket = calls[0]!.slice("$ ssh-agent -a ".length);
+    expect(socket).toBe(`${folder}/agent/0.sock`);
+    expect(Buffer.byteLength(socket)).toBeLessThanOrEqual(107);
   });
 
   test("fails when the agent doesn't start or refuses the key, never showing the key", async () => {

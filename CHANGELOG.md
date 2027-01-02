@@ -4,7 +4,7 @@ What changed in each version of `@sharadox/git-hub-action-library`, newest first
 
 ## 0.5.1
 
-Same-branch linking: a local folder gone after planning (its worktree removed meanwhile) is named instead of failing on a null manifest. Documentation from its JSDoc (documentation.json, llms.txt, a short README); a shorter agent guide.
+Same-branch linking: a local folder gone after planning (its worktree removed meanwhile) is named instead of failing on a null manifest. Documentation from its JSDoc (documentation.json, llms.txt, a short README); a shorter agent guide. A deploy key's ssh-agent socket is numbered (`agent/0.sock`), so its path stays within a Unix socket's 107 bytes: with a seven-digit process id and a long repository name it went past them, and linking failed with "ssh-agent didn't start".
 
 ## 0.5.0
 

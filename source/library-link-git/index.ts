@@ -64,13 +64,16 @@ export function createGitLinkSystem(options: GitLinkOptions, spawn: Spawn, files
     const key = deployKeys[repository];
     if (key === undefined) return Promise.resolve(base);
     if (!agents.has(repository)) {
+      const number = agents.size;
       agents.set(
         repository,
         (async () => {
           const knownHosts = `${folder}/known_hosts`;
           files.makeFolder(`${folder}/agent`);
           files.writeText(knownHosts, `${GITHUB_HOST_KEY}\n`);
-          const socket = `${folder}/agent/${repository}.sock`;
+          // Numbered, not named: a Unix socket's path holds 107 bytes, and a runner's folder with a seven-digit
+          // process id and a long repository name went past it ("ssh-agent didn't start").
+          const socket = `${folder}/agent/${number}.sock`;
           const started = await spawn("ssh-agent", ["-a", socket], { environment: base, capture: true });
           const process = started.output.match(/SSH_AGENT_PID=(\d+)/)?.[1];
           if (started.status !== 0 || !process) throw new Error(`${repository}: ssh-agent didn't start`);
