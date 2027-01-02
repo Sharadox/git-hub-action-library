@@ -27,3 +27,17 @@ test("a run started by hand deploys even an unchanged build", () => {
   expect(action).toMatch(/\n {2}force:\n {4}description: .+\n {4}default: "false"/);
   expect(step("Build and deploy")).toContain("FORCE: ${{ inputs.force }}");
 });
+
+test("links the libraries before the install, as verify does, the deploy keys reaching that step alone", () => {
+  const verify = readFileSync(new URL("../../verify/action.yml", import.meta.url), "utf8");
+  const steps = (text: string) =>
+    ["Restore the linked libraries", "Link the libraries", "Keep the linked libraries"].map((name) => {
+      const start = text.indexOf(`- name: ${name}`);
+      return text.slice(start, text.indexOf("\n    - ", start + 1));
+    });
+  // The same three steps, word for word, in both actions.
+  expect(steps(action)).toEqual(steps(verify));
+  expect(action.indexOf("- name: Link the libraries")).toBeLessThan(action.indexOf("- name: Install\n"));
+  expect(step("Build and deploy")).not.toContain("deploy-keys");
+  expect(action).toMatch(/\n {2}library-deploy-keys:\n {4}description: .+\n {4}default: ""/);
+});

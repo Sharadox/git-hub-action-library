@@ -1,5 +1,5 @@
 name: Publish
-description: "Publishes a v<version> tag on the production branch to npm (with provenance when public) and attaches the package to a GitHub release. The calling job needs permissions contents: write and id-token: write."
+description: "Publishes a v<version> tag on the production branch to npm (with provenance when public; npm-publish false keeps it off npm) and attaches the package to a GitHub release. The calling job needs permissions contents: write and id-token: write."
 inputs:
   production-branch:
     description: The branch release tags must be on.
@@ -13,6 +13,12 @@ inputs:
   npm-install-token:
     description: A read-only npm token for the private packages the repository installs (empty when every dependency is public).
     default: ""
+  library-deploy-keys:
+    description: Read-only deploy keys of the private libraries the repository installs, as a JSON object (repository name → private key); empty without any.
+    default: ""
+  npm-publish:
+    description: '"false" keeps the package off npm (a private library): it is attached to its GitHub release alone, where repositories linking it take it.'
+    default: "true"
   turborepo-token:
     description: Token for the Turborepo remote cache (empty runs without it).
     default: ""
@@ -36,14 +42,23 @@ runs:
       run: |
         if git merge-base --is-ancestor "$GITHUB_SHA" "origin/$PRODUCTION_BRANCH"; then export ON_PRODUCTION=true; else export ON_PRODUCTION=false; fi
         node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/release-check-run/entry/index.ts"
+    - name: Link the libraries
+      shell: bash
+      env:
+        LIBRARY_DEPLOY_KEYS: ${{ inputs.library-deploy-keys }}
+        NODE_AUTH_TOKEN: "${{ inputs.npm-install-token }}"
+      # A tag takes releases: only private libraries (deploy keys) are built, from their release tags (library-link-run).
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/library-link-run/entry/index.ts"
     - name: Install
       shell: bash
       env: { HUSKY: "0", INSTALL_TOKEN: "${{ inputs.npm-install-token }}" }
       # setup-node's settings file reads NODE_AUTH_TOKEN: the install alone gets the read-only token (the publish step
-      # its own); without one it installs as before.
+      # its own); without one it installs as before. Linked, the lockfile is updated to the built libraries.
       run: |
-        if [ -z "$INSTALL_TOKEN" ]; then pnpm install --frozen-lockfile; exit; fi
-        NODE_AUTH_TOKEN="$INSTALL_TOKEN" pnpm install --frozen-lockfile
+        lockfile=--frozen-lockfile
+        if [ "$LIBRARY_LINKED" = true ]; then lockfile=--no-frozen-lockfile; fi
+        if [ -z "$INSTALL_TOKEN" ]; then pnpm install "$lockfile"; exit; fi
+        NODE_AUTH_TOKEN="$INSTALL_TOKEN" pnpm install "$lockfile"
     - name: Run the checks
       shell: bash
       env:
@@ -52,12 +67,18 @@ runs:
         TURBO_TEAM: ${{ inputs.turborepo-team }}
         TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ inputs.turborepo-remote-cache-signature-key }}
       run: pnpm exec turbo run $TASKS
+    - name: Pack
+      shell: bash
+      # The package carries the tag's own package.json, never the one linking pointed at built libraries.
+      run: |
+        git checkout -- package.json
+        pnpm pack
     - name: Publish to npm
+      if: inputs.npm-publish != 'false'
       shell: bash
       env: { NODE_AUTH_TOKEN: "${{ inputs.npm-token }}" }
       run: |
         npm install --global npm@11.21.2 >/dev/null
-        pnpm pack
         access="$(node -p 'require("./package.json").publishConfig?.access ?? "public"')"
         if [ "$access" = public ]; then npm publish ./*.tgz --access public --provenance; else npm publish ./*.tgz --access restricted; fi
     - name: Attach the package to a GitHub release

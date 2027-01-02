@@ -43,3 +43,28 @@ test("keeps each shard's browser test results under a name of its own", () => {
   expect(step("Name the browser test results")).toContain('echo "name=playwright${SHARD:+-${SHARD%%/*}}"');
   expect(step("Keep the browser test results")).toContain('name: "${{ steps.result.outputs.name }}"');
 });
+
+test("links the libraries before the install, the deploy keys reaching that step alone", () => {
+  const link = step("Link the libraries");
+  expect(action.indexOf("- name: Link the libraries")).toBeLessThan(action.indexOf("- name: Install\n"));
+  expect(link).toContain("source/library-link-run/entry/index.ts");
+  expect(link).toContain("LIBRARY_DEPLOY_KEYS: ${{ inputs.library-deploy-keys }}");
+  // A linked library's own install may need the private packages on npm.
+  expect(link).toContain("NODE_AUTH_TOKEN: ${{ inputs.npm-install-token }}");
+  expect(link).toContain('LIBRARY_LINK_PRUNE: "true"');
+  for (const other of ["Install", "Run the checks"]) expect(step(other)).not.toContain("deploy-keys");
+  expect(action).toMatch(/\n {2}library-deploy-keys:\n {4}description: .+\n {4}default: ""/);
+});
+
+test("restores the branch's built libraries from the cache and keeps them when it built any", () => {
+  const restore = step("Restore the linked libraries");
+  expect(restore).toContain("uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0");
+  expect(restore).toContain("path: ${{ github.workspace }}/../library-link");
+  expect(restore).toContain('key: "library-link-${{ github.ref_name }}-${{ github.run_id }}"');
+  expect(restore).toContain('restore-keys: "library-link-${{ github.ref_name }}-"');
+  expect(restore).toContain("if: github.ref_name != 'index'");
+  const keep = step("Keep the linked libraries");
+  expect(keep).toContain("uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0");
+  expect(keep).toContain("if: steps.link.outputs.built == 'true'");
+  expect(keep).toContain('key: "library-link-${{ github.ref_name }}-${{ steps.link.outputs.key }}"');
+});
