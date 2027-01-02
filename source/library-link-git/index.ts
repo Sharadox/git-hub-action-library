@@ -82,7 +82,7 @@ export function createGitLinkSystem(options: GitLinkOptions, spawn: Spawn, files
           };
           const added = await spawn("ssh-add", ["-q", "-"], {
             environment: { ...base, SSH_AUTH_SOCK: socket },
-            input: key,
+            input: `${key.trimEnd()}\n`,
           });
           if (added.status !== 0)
             throw new Error(`${repository}: the deploy key was refused (ssh-add exit code ${added.status})`);
