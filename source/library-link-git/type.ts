@@ -29,8 +29,13 @@ export interface GitFiles {
 
 /** How git linking reaches GitHub. */
 export interface GitLinkOptions {
-  /** A work folder of the run's own (partial clones, builds, agents). */
+  /** A work folder of the run's own (partial clones, packing, agents). */
   folder: string;
+  /**
+   * Where libraries are checked out to be built: the folder holding the packages' folder, so the paths packed
+   * libraries carry (`../library-link/…`, resolved from the project installing them) reach it from a build too.
+   */
+  buildParent: string;
   /** The variables every program gets (the npm install token among them, when there is one). */
   environment: Environment;
   /** Read-only deploy keys (private keys) by repository: those repositories are reached over ssh. */

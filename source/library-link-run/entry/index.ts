@@ -12,7 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { reportErrors } from "@sharadox/git-hub-action-library/action-output";
 import { createGitLinkSystem } from "@sharadox/git-hub-action-library/library-link-git";
 import type { Spawn } from "@sharadox/git-hub-action-library/library-link-git/type";
@@ -40,14 +40,24 @@ const readText = (path: string) => (existsSync(path) ? readFileSync(path, "utf8"
 
 async function main(): Promise<number> {
   // The secrets stay here: the programs linking starts (git, pnpm and the scripts it runs) never see them.
-  const { LIBRARY_DEPLOY_KEYS, LIBRARY_LINK_GIT_TOKEN, ...environment } = process.env;
+  // The tool's own GitHub tokens (on the server) stay here too.
+  const { LIBRARY_DEPLOY_KEYS, LIBRARY_LINK_GIT_TOKEN } = process.env;
+  const environment = { ...process.env };
+  for (const name of ["LIBRARY_DEPLOY_KEYS", "LIBRARY_LINK_GIT_TOKEN", "GITHUB_TOKEN", "GITHUB_PULL_REQUEST_TOKEN"])
+    delete environment[name];
   deployKeyRepositories(LIBRARY_DEPLOY_KEYS);
   const deployKeys = (LIBRARY_DEPLOY_KEYS?.trim() ? JSON.parse(LIBRARY_DEPLOY_KEYS) : {}) as Record<string, string>;
   // On disk, beside the packages (never a memory-backed /tmp): a runner's own temporary folder, else the packages'.
   const packages = resolve(process.env.LIBRARY_LINK_FOLDER || DEFAULT_LINK_FOLDER);
   const folder = `${process.env.RUNNER_TEMP ?? `${packages}-work`}/library-link-${process.pid}`;
   const git = createGitLinkSystem(
-    { folder, environment, deployKeys, ...(LIBRARY_LINK_GIT_TOKEN ? { token: LIBRARY_LINK_GIT_TOKEN } : {}) },
+    {
+      folder,
+      buildParent: dirname(packages),
+      environment,
+      deployKeys,
+      ...(LIBRARY_LINK_GIT_TOKEN ? { token: LIBRARY_LINK_GIT_TOKEN } : {}),
+    },
     spawn,
     {
       readText,

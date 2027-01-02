@@ -61,7 +61,7 @@ describe("repositoryAddress", () => {
 });
 
 describe("createGitLinkSystem", () => {
-  const options = { folder: "/work", environment: { PATH: "/bin" }, deployKeys: {} };
+  const options = { folder: "/work", buildParent: "/parent", environment: { PATH: "/bin" }, deployKeys: {} };
 
   test("lists a repository's branches and tags, annotated tags peeled to their commit", async () => {
     const { spawn, calls } = shell([
@@ -177,7 +177,7 @@ describe("createGitLinkSystem", () => {
       installManifest: '{"name":"@sharadox/design","install":true}',
       tarball: "/links/design-1.tgz",
     });
-    const folder = "/work/build/design-0123456789ab";
+    const folder = "/parent/library-link-build-design-0123456789ab";
     expect(calls).toEqual([
       `$ git init --quiet ${folder}`,
       `$ git -C ${folder} remote add origin https://github.com/Sharadox/design.git`,

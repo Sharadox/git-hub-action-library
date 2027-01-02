@@ -200,32 +200,36 @@ export function createGitLinkSystem(options: GitLinkOptions, spawn: Spawn, files
     },
     build: async ({ library, manifest, installManifest, tarball }) => {
       const { repository, commit } = library;
-      const directory = `${folder}/build/${repository}-${commit.slice(0, 12)}`;
+      const directory = `${options.buildParent}/library-link-build-${repository}-${commit.slice(0, 12)}`;
       files.remove(directory);
-      await run(repository, "git", ["init", "--quiet", directory]);
-      await run(repository, "git", [
-        "-C",
-        directory,
-        "remote",
-        "add",
-        "origin",
-        repositoryAddress(repository, deployKeys),
-      ]);
-      await run(repository, "git", ["-C", directory, "fetch", "--quiet", "--depth=1", "origin", commit]);
-      await run(repository, "git", ["-C", directory, "checkout", "--quiet", "FETCH_HEAD"]);
-      files.writeText(`${directory}/package.json`, installManifest);
-      const install = installPlan({ ...options.environment, LIBRARY_LINKED: "true" }, repository);
-      if (install.settings) files.writeText(install.settings.path, install.settings.text);
       try {
-        await run(repository, "pnpm", install.args, { cwd: directory, environment: install.environment });
+        await run(repository, "git", ["init", "--quiet", directory]);
+        await run(repository, "git", [
+          "-C",
+          directory,
+          "remote",
+          "add",
+          "origin",
+          repositoryAddress(repository, deployKeys),
+        ]);
+        await run(repository, "git", ["-C", directory, "fetch", "--quiet", "--depth=1", "origin", commit]);
+        await run(repository, "git", ["-C", directory, "checkout", "--quiet", "FETCH_HEAD"]);
+        files.writeText(`${directory}/package.json`, installManifest);
+        const install = installPlan({ ...options.environment, LIBRARY_LINKED: "true" }, repository);
+        if (install.settings) files.writeText(install.settings.path, install.settings.text);
+        try {
+          await run(repository, "pnpm", install.args, { cwd: directory, environment: install.environment });
+        } finally {
+          if (install.settings) files.remove(install.settings.path);
+        }
+        await buildScript(repository, library.manifest, directory);
+        // Installed with absolute paths; packed with the paths from the repository being linked.
+        files.writeText(`${directory}/package.json`, manifest);
+        await pack(repository, directory, tarball);
       } finally {
-        if (install.settings) files.remove(install.settings.path);
+        // Gone even when a step failed: a checkout left behind would look like a repository.
+        files.remove(directory);
       }
-      await buildScript(repository, library.manifest, directory);
-      // Installed with absolute paths; packed with the paths from the repository being linked.
-      files.writeText(`${directory}/package.json`, manifest);
-      await pack(repository, directory, tarball);
-      files.remove(directory);
     },
     buildFolder: async (directory, tarball) => {
       // readFolder read it while planning.
