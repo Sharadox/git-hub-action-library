@@ -117,7 +117,7 @@ const rangeOf = (manifest: Manifest, name: string) => manifest.dependencies?.[na
  * Plans how a branch takes its @sharadox libraries (same-branch linking). On a feature or development, every
  * library the repository follows (its range takes the library's last release: `follows`) is built from its branch
  * (`linkReference`) on GitHub, or from a local folder of the same feature, unless that branch is exactly its last
- * release (the same tree as its `v<version>` tag), which is then taken from npm at that version; each built library's
+ * release (the same files as its `v<version>` tag, workflows aside), which then stays as the lockfile has it (as on index); each built library's
  * own dependencies and development dependencies are planned the same way. A library a dependent holds on an older
  * line, and every library on index, stays at the release the dependent's lockfile has: from npm when public, built
  * from its release tag when private (`privateRepositories`, or `publishConfig.access` `restricted` on its branch), as

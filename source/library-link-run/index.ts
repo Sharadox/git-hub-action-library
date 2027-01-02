@@ -9,7 +9,7 @@ export const DEFAULT_LINK_FOLDER = "../library-link";
 
 /**
  * A package.json with some dependencies (and development dependencies) pointed elsewhere: `file:` a built
- * library, or an exact released version. Written as Prettier writes package.json; the text itself when nothing
+ * library. Written as Prettier writes package.json; the text itself when nothing
  * changes.
  *
  * @example
@@ -65,7 +65,7 @@ const shortHash = (text: string) => createHash("sha256").update(text).digest("he
  * `worktree-link`): plans the @sharadox libraries of the branch `GITHUB_REF_NAME` (`planLibraryLinks`), builds each
  * linked one against those below it and packs it into `LIBRARY_LINK_FOLDER` (`../library-link`, from the repository),
  * named after its repository and a key of its commit and package.json (a library built before at the same key is
- * reused), then points the repository's package.json at them (`file:` the packed library, or the exact release).
+ * reused), then points the repository's package.json at them (`file:` the packed library); released libraries stay as the lockfile has them, so development builds what index will.
  * Paths are written from the repository, so they read the same on every runner (and in Turborepo's cache keys, which
  * then change with every linked commit). Never committed: only the run's checkout changes.
  * `LIBRARY_DEPLOY_KEYS` (names only are read here) and `LIBRARY_PRIVATE_REPOSITORIES` (comma-separated) name the
@@ -101,10 +101,9 @@ export async function runLibraryLink(environment: Environment, write: Write, sys
 
   /** Each linked library's package file name; a spec is then `file:<folder>/<name>`. */
   const names: Record<string, string> = {};
+  // Only linked libraries: a released one stays as the lockfile has it, so development builds what index will.
   const specsFor = (dependencies: string[], base: string) =>
-    Object.fromEntries(
-      dependencies.map((name) => [name, names[name] ? `file:${base}/${names[name]}` : plan.versions[name]!]),
-    );
+    Object.fromEntries(dependencies.filter((name) => names[name]).map((name) => [name, `file:${base}/${names[name]}`]));
   let built = false;
   for (const library of plan.libraries) {
     if (library.directory) {
@@ -144,15 +143,14 @@ export async function runLibraryLink(environment: Environment, write: Write, sys
     if (environment.GITHUB_OUTPUT) system.appendText(environment.GITHUB_OUTPUT, output);
     return { linked: false };
   }
+  // package.json changes only to point at built libraries: something is linked.
   system.writeText("package.json", linkedManifest);
-  if (linked) {
-    write(`Linked: ${plan.libraries.map(({ name }) => name).join(", ")}. Every browser test runs.`);
-    if (environment.GITHUB_ENV) system.appendText(environment.GITHUB_ENV, "LIBRARY_LINKED=true\n");
-  }
+  write(`Linked: ${plan.libraries.map(({ name }) => name).join(", ")}. Every browser test runs.`);
+  if (environment.GITHUB_ENV) system.appendText(environment.GITHUB_ENV, "LIBRARY_LINKED=true\n");
   if (environment.GITHUB_OUTPUT) system.appendText(environment.GITHUB_OUTPUT, output);
-  if (linked && environment.GITHUB_STEP_SUMMARY) {
+  if (environment.GITHUB_STEP_SUMMARY) {
     const lines = plan.libraries.map((library) => `- ${library.name}: ${describe(library)}`);
     system.appendText(environment.GITHUB_STEP_SUMMARY, `### Linked libraries\n\n${lines.join("\n")}\n`);
   }
-  return { linked, originalManifest: manifestText };
+  return { linked: true, originalManifest: manifestText };
 }

@@ -155,9 +155,10 @@ describe("runLibraryLink", () => {
     };
     const result = await runLibraryLink(environment, (line) => lines.push(line), value);
 
+    // A library whose branch is its release stays as the lockfile has it (index takes the same one).
     const specs = (folder: string) => ({
       "@sharadox/design": `file:${folder}/${designName}`,
-      "@sharadox/released": "1.2.0",
+      "@sharadox/released": "^1.0.0",
     });
     const webManifest = (folder: string) =>
       `${JSON.stringify({ name: "@sharadox/web", version: "0.70.0", dependencies: specs(folder) }, null, 2)}\n`;
@@ -174,7 +175,7 @@ describe("runLibraryLink", () => {
     expect(JSON.parse(written["package.json"]!).dependencies).toEqual({
       "@sharadox/web": `file:../library-link/${webName}`,
       "@sharadox/design": `file:../library-link/${designName}`,
-      "@sharadox/released": "1.2.0",
+      "@sharadox/released": "^1.0.0",
     });
     expect(result).toEqual({ linked: true, originalManifest: site });
     const state = createHash("sha256").update([designName, webName].sort().join("\n")).digest("hex").slice(0, 16);
@@ -239,13 +240,13 @@ describe("runLibraryLink", () => {
     expect(appended.at(-1)).toContain("- @sharadox/design: /work/design\n");
   });
 
-  test("a branch that only takes exact releases changes package.json without linking anything", async () => {
+  test("a branch whose libraries are all released changes nothing: they come from npm as locked", async () => {
     const { value, written, appended } = system({
       "package.json": JSON.stringify({ dependencies: { "@sharadox/released": "^1.0.0" } }),
     });
     const result = await runLibraryLink({ GITHUB_REF_NAME: "development", GITHUB_ENV: "/env" }, () => {}, value);
-    expect(result.linked).toBe(false);
-    expect(JSON.parse(written["package.json"]!).dependencies).toEqual({ "@sharadox/released": "1.2.0" });
+    expect(result).toEqual({ linked: false });
+    expect(written).toEqual({});
     expect(appended).toEqual([]);
   });
 
