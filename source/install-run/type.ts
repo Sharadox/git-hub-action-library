@@ -7,3 +7,10 @@ export interface InstallSystem {
   writeText: (path: string, text: string) => void;
   remove: (path: string) => void;
 }
+
+/** One install: pnpm's arguments, its variables, and the npm token's settings file when there is a token. */
+export interface InstallPlan {
+  args: string[];
+  environment: Environment;
+  settings?: { path: string; text: string };
+}

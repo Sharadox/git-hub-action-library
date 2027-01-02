@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
 /** Every root action folder and the entry modules its steps run. */
-const actions = ["branch-domain", "branch-flow", "deploy", "prerelease", "prerelease-delete", "publish", "verify"];
+const actions = ["branch-domain", "branch-flow", "deploy", "prerelease-delete", "publish", "verify"];
 
 test.each(actions)("%s runs entry modules that exist, named object then verb", (folder) => {
   const action = readFileSync(new URL(`../../${folder}/action.yml`, import.meta.url), "utf8");

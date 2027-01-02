@@ -100,6 +100,20 @@ describe("runChecks", () => {
     expect(lines.join("\n")).toContain("The whole browser test suite");
   });
 
+  test("a feature branch with linked libraries runs the whole suite: their changes reach every page", () => {
+    const { value, runs, lines, write } = system({ changed: ["src/app/[locale]/end-to-end-test.ts"] });
+    const environment = {
+      ...FEATURE,
+      TASKS: "test:end-to-end",
+      BROWSER_TEST_SELECTION: "changed",
+      LIBRARY_LINKED: "true",
+    };
+    expect(runChecks(environment, write, value)).toBe(0);
+    expect(runs).toEqual(["pnpm exec turbo run test:end-to-end"]);
+    expect(value.changedFiles).not.toHaveBeenCalled();
+    expect(lines.join("\n")).toContain("The whole browser test suite: libraries are linked");
+  });
+
   test("development, index and any other branch always run the whole suite", () => {
     for (const branch of ["development", "index", "dependabot/npm_and_yarn/x"]) {
       const { value, runs, write } = system({ changed: ["src/app/[locale]/end-to-end-test.ts"] });

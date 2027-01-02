@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { runInstall } from "@sharadox/git-hub-action-library/install-run";
+import { installPlan, runInstall } from "@sharadox/git-hub-action-library/install-run";
 import type { InstallSystem } from "@sharadox/git-hub-action-library/install-run/type";
 
 function system(status = 0) {
@@ -39,5 +39,28 @@ describe("runInstall", () => {
     const { value, events } = system(3);
     expect(runInstall({ NODE_AUTH_TOKEN: "secret" }, value)).toBe(3);
     expect(events.at(-1)).toBe("remove /tmp/install-0.npmrc");
+  });
+
+  test("after same-branch linking (LIBRARY_LINKED), updates the lockfile to the linked libraries", () => {
+    const { value, events } = system();
+    expect(runInstall({ LIBRARY_LINKED: "true" }, value)).toBe(0);
+    expect(events).toEqual(["run pnpm install --no-frozen-lockfile -"]);
+  });
+});
+
+describe("installPlan", () => {
+  test("says the install's arguments, variables and settings file, for installs run elsewhere (a linked library)", () => {
+    expect(installPlan({ NODE_AUTH_TOKEN: "secret", RUNNER_TEMP: "/t", GITHUB_RUN_ID: "2" }, "design")).toEqual({
+      args: ["install", "--frozen-lockfile"],
+      environment: {
+        NODE_AUTH_TOKEN: "secret",
+        RUNNER_TEMP: "/t",
+        GITHUB_RUN_ID: "2",
+        HUSKY: "0",
+        NPM_CONFIG_USERCONFIG: "/t/install-2-design.npmrc",
+      },
+      settings: { path: "/t/install-2-design.npmrc", text: "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n" },
+    });
+    expect(installPlan({})).toEqual({ args: ["install", "--frozen-lockfile"], environment: { HUSKY: "0" } });
   });
 });

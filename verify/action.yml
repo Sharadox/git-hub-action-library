@@ -16,6 +16,9 @@ inputs:
   npm-install-token:
     description: A read-only npm token for private packages (empty when every dependency is public).
     default: ""
+  library-deploy-keys:
+    description: Read-only deploy keys of the private libraries the repository links, as a JSON object (repository name → private key); empty without any.
+    default: ""
   turborepo-token:
     description: Token for the Turborepo remote cache (empty runs without it).
     default: ""
@@ -49,10 +52,36 @@ runs:
           }
           console.log(`engines.node "${engines}" follows Node.js ${lts} LTS`);
         '
+    - name: Restore the linked libraries
+      if: github.ref_name != 'index'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Libraries built by an earlier run of the branch (each named after its commit and dependencies) are reused.
+      with:
+        path: ${{ github.workspace }}/../library-link
+        key: "library-link-${{ github.ref_name }}-${{ github.run_id }}"
+        restore-keys: "library-link-${{ github.ref_name }}-"
+    - name: Link the libraries
+      id: link
+      shell: bash
+      env:
+        LIBRARY_DEPLOY_KEYS: ${{ inputs.library-deploy-keys }}
+        NODE_AUTH_TOKEN: ${{ inputs.npm-install-token }}
+        LIBRARY_LINK_PRUNE: "true"
+      # Same-branch linking (library-link-run): on a feature or development, each @sharadox library with unreleased
+      # work on the same branch (else development) is built from GitHub and package.json points at it, in this
+      # checkout only; index takes releases. The deploy keys (private libraries) reach this step alone.
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/library-link-run/entry/index.ts"
+    - name: Keep the linked libraries
+      if: steps.link.outputs.built == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ github.workspace }}/../library-link
+        key: "library-link-${{ github.ref_name }}-${{ steps.link.outputs.key }}"
     - name: Install
       shell: bash
       env: { NODE_AUTH_TOKEN: "${{ inputs.npm-install-token }}" }
-      # The npm token reaches the install alone (install-run: a settings file naming it, removed right after).
+      # The npm token reaches the installs alone (install-run: a settings file naming it, removed right after). After
+      # linking, the lockfile is updated to the linked libraries.
       run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/install-run/entry/index.ts"
     - name: Install the browser
       if: inputs.browser == 'true'
