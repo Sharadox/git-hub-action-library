@@ -41,3 +41,8 @@ test("links the libraries before the install, as verify does, the deploy keys re
   expect(step("Build and deploy")).not.toContain("deploy-keys");
   expect(action).toMatch(/\n {2}library-deploy-keys:\n {4}description: .+\n {4}default: ""/);
 });
+
+test("a repository can turn linking off (library-link false: a site on hold takes releases)", () => {
+  expect(action).toMatch(/\n {2}library-link:\n {4}description: .+\n {4}default: "true"/);
+  expect(step("Link the libraries")).toContain("LIBRARY_LINK: ${{ inputs.library-link }}");
+});

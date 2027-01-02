@@ -135,6 +135,23 @@ describe("runLibraryLink", () => {
     expect(lines).toEqual(["Every @sharadox library comes from npm as locked."]);
   });
 
+  test("a repository that doesn't link (LIBRARY_LINK false: a site on hold) takes releases on every branch", async () => {
+    const { value, written, built } = system({ "package.json": site });
+    const lines: string[] = [];
+    const result = await runLibraryLink(
+      { GITHUB_REF_NAME: "development", LIBRARY_LINK: "false" },
+      (line) => lines.push(line),
+      value,
+    );
+    expect(result).toEqual({ linked: false });
+    expect(written).toEqual({});
+    expect(built).toEqual([]);
+    expect(lines).toEqual([
+      "Linking is off for this repository: releases as locked.",
+      "Every @sharadox library comes from npm as locked.",
+    ]);
+  });
+
   test("a repository without package.json, or without a branch name, links nothing", async () => {
     expect(await runLibraryLink({ GITHUB_REF_NAME: "development" }, () => {}, system({}).value)).toEqual({
       linked: false,

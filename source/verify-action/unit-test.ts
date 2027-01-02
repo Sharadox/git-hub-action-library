@@ -68,3 +68,8 @@ test("restores the branch's built libraries from the cache and keeps them when i
   expect(keep).toContain("if: steps.link.outputs.built == 'true'");
   expect(keep).toContain('key: "library-link-${{ github.ref_name }}-${{ steps.link.outputs.key }}"');
 });
+
+test("a repository can turn linking off (library-link false: a site on hold takes releases)", () => {
+  expect(action).toMatch(/\n {2}library-link:\n {4}description: .+\n {4}default: "true"/);
+  expect(step("Link the libraries")).toContain("LIBRARY_LINK: ${{ inputs.library-link }}");
+});
