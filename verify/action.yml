@@ -7,6 +7,12 @@ inputs:
   browser:
     description: '"true" installs Playwright''s Chromium first (for end-to-end tests) and keeps the results on failure.'
     default: "false"
+  shard:
+    description: One shard of the browser tests (`2/4`, Playwright's --shard), each in its own job; empty runs them all.
+    default: ""
+  browser-test-selection:
+    description: '"changed" runs only the changed browser test files on a feature branch when nothing else changed (check-run); "all" always runs the whole suite.'
+    default: "all"
   npm-install-token:
     description: A read-only npm token for private packages (empty when every dependency is public).
     default: ""
@@ -23,6 +29,8 @@ runs:
   using: composite
   steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Choosing the changed browser tests compares with development, which needs the history.
+      with: { fetch-depth: "${{ inputs.browser-test-selection == 'changed' && '0' || '1' }}" }
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with: { node-version-file: .node-version, cache: pnpm }
@@ -66,12 +74,21 @@ runs:
       shell: bash
       env:
         TASKS: ${{ inputs.tasks }}
+        SHARD: ${{ inputs.shard }}
+        BROWSER_TEST_SELECTION: ${{ inputs.browser-test-selection }}
         TURBO_TOKEN: ${{ inputs.turborepo-token }}
         TURBO_TEAM: ${{ inputs.turborepo-team }}
         TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ inputs.turborepo-remote-cache-signature-key }}
-      # Word splitting on purpose: TASKS is a space-separated list of task names.
-      run: pnpm exec turbo run $TASKS
+      # check-run: the tasks in one Turborepo run, the browser tests (a shard, or only the changed files) in another.
+      run: node --conditions=sharadox-source "$GITHUB_ACTION_PATH/../source/check-run/entry/index.ts"
+    - name: Name the browser test results
+      id: result
+      if: failure() && inputs.browser == 'true'
+      shell: bash
+      env: { SHARD: "${{ inputs.shard }}" }
+      # Each shard keeps its own results: artifact names are unique in a run, and can't hold a slash.
+      run: echo "name=playwright${SHARD:+-${SHARD%%/*}}" >> "$GITHUB_OUTPUT"
     - name: Keep the browser test results
       if: failure() && inputs.browser == 'true'
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with: { name: playwright, path: "test-results/", retention-days: 7 }
+      with: { name: "${{ steps.result.outputs.name }}", path: "test-results/", retention-days: 7 }

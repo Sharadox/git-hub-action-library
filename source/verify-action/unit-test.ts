@@ -25,3 +25,21 @@ test("gives the npm token to the install alone, through the shared install step"
   expect(install).toContain("source/install-run/entry/index.ts");
   expect(step("Run the checks")).not.toContain("NODE_AUTH_TOKEN");
 });
+
+test("runs the checks through check-run, which takes one shard and the browser test selection", () => {
+  const checks = step("Run the checks");
+  expect(checks).toContain("source/check-run/entry/index.ts");
+  expect(checks).toContain("SHARD: ${{ inputs.shard }}");
+  expect(checks).toContain("BROWSER_TEST_SELECTION: ${{ inputs.browser-test-selection }}");
+  // The whole suite unless a workflow asks for the selection.
+  expect(action).toMatch(/\n {2}browser-test-selection:\n {4}description: .+\n {4}default: "all"/);
+});
+
+test("fetches development's history only when the changed browser tests are chosen", () => {
+  expect(action).toContain("fetch-depth: \"${{ inputs.browser-test-selection == 'changed' && '0' || '1' }}\"");
+});
+
+test("keeps each shard's browser test results under a name of its own", () => {
+  expect(step("Name the browser test results")).toContain('echo "name=playwright${SHARD:+-${SHARD%%/*}}"');
+  expect(step("Keep the browser test results")).toContain('name: "${{ steps.result.outputs.name }}"');
+});
