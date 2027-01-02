@@ -13,6 +13,9 @@ const IDENTIFIER_LENGTH = 32;
  * the branch's and the production's domain), and a deployment identifier of its own (`NEXT_DEPLOYMENT_ID`, unique per
  * run, at most 32 characters, never `dpl_`), which keeps Skew Protection working for a build made outside Vercel.
  * The deployment carries GitHub's metadata, so Vercel links it to the commit and serves it on the branch's domains.
+ * The build goes up as one archive (`--archive=tgz`, a part per 100 MB): Vercel counts every uploaded file toward a
+ * team's 40,000 uploads a day (`api-upload-paid`), and file by file a Next.js build changes about 2,250 of them each
+ * time (every prerendered page's files carry the build's identifiers), so about 17 deployments a day used it up.
  *
  * @example
  * deploymentPlan({ branch: "login.development", commit, owner: "Sharadox", repository: "sharadox-web-application",
@@ -62,6 +65,7 @@ export function deploymentPlan({
     deployArguments: [
       "deploy",
       "--prebuilt",
+      "--archive=tgz",
       "--json",
       ...production,
       ...Object.entries(meta).flatMap(([key, value]) => ["--meta", `${key}=${value}`]),

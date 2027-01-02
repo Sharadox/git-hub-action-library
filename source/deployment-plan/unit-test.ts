@@ -32,6 +32,9 @@ describe("deploymentPlan", () => {
     expect(plan.deployArguments).toEqual([
       "deploy",
       "--prebuilt",
+      // One archive (a part per 100 MB) in place of every changed file: each file counts toward Vercel's 40,000
+      // uploads a day, and a Next.js build changes about 2,250 of them.
+      "--archive=tgz",
       "--json",
       "--meta",
       "githubDeployment=1",
@@ -65,7 +68,7 @@ describe("deploymentPlan", () => {
     expect(plan.environment.VERCEL_TARGET_ENV).toBe("production");
     expect(plan.environment).not.toHaveProperty("VERCEL_BRANCH_URL");
     expect(plan.buildArguments).toEqual(["build", "--prod"]);
-    expect(plan.deployArguments.slice(0, 4)).toEqual(["deploy", "--prebuilt", "--json", "--prod"]);
+    expect(plan.deployArguments.slice(0, 5)).toEqual(["deploy", "--prebuilt", "--archive=tgz", "--json", "--prod"]);
   });
 
   test("Dependabot's and invalid branches never deploy", () => {

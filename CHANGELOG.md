@@ -4,7 +4,7 @@ What changed in each version of `@sharadox/git-hub-action-library`, newest first
 
 ## 0.5.1
 
-Same-branch linking: a local folder gone after planning (its worktree removed meanwhile) is named instead of failing on a null manifest. Documentation from its JSDoc (documentation.json, llms.txt, a short README); a shorter agent guide. A deploy key's ssh-agent socket is numbered (`agent/0.sock`), so its path stays within a Unix socket's 107 bytes: with a seven-digit process id and a long repository name it went past them, and linking failed with "ssh-agent didn't start".
+Same-branch linking: a local folder gone after planning (its worktree removed meanwhile) is named instead of failing on a null manifest. Documentation from its JSDoc (documentation.json, llms.txt, a short README); a shorter agent guide. A deploy key's ssh-agent socket is numbered (`agent/0.sock`), so its path stays within a Unix socket's 107 bytes: with a seven-digit process id and a long repository name it went past them, and linking failed with "ssh-agent didn't start". deploy sends the build as one archive (`vercel deploy --prebuilt --archive=tgz`): Vercel counts each uploaded file toward a team's 40,000 uploads a day, a Next.js build changed about 2,250 files each time, and about 17 deployments used up the day.
 
 ## 0.5.0
 

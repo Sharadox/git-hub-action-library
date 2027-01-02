@@ -1,5 +1,5 @@
 name: Deploy
-description: Builds the pushed branch once and deploys that build to Vercel (vercel build, then vercel deploy --prebuilt) - index to production, development and each feature to a preview on its own domain - so Vercel never builds.
+description: Builds the pushed branch once and deploys that build to Vercel (vercel build, then vercel deploy --prebuilt, as one archive so it counts as a few uploads, not thousands) - index to production, development and each feature to a preview on its own domain - so Vercel never builds.
 inputs:
   base-domain:
     description: The site's production domain (its BASE_DOMAIN); empty keeps Vercel's own addresses.
