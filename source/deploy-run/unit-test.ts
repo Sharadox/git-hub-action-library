@@ -85,7 +85,14 @@ describe("runDeploy", () => {
       VERCEL_ORG_ID: "team_1",
     });
     const deploy = calls.find((call) => call.args.includes("deploy"))!;
-    expect(deploy.args.slice(0, 5)).toEqual(["--yes", `vercel@${VERCEL_VERSION}`, "deploy", "--prebuilt", "--json"]);
+    expect(deploy.args.slice(0, 6)).toEqual([
+      "--yes",
+      `vercel@${VERCEL_VERSION}`,
+      "deploy",
+      "--prebuilt",
+      "--archive=tgz",
+      "--json",
+    ]);
     expect(deploy.args).toContain("githubCommitRef=login.development");
     const key = deploy.args.find((argument) => argument.startsWith("deploymentKey="))!;
     expect(key).toMatch(/^deploymentKey=[0-9a-f]{64}$/);

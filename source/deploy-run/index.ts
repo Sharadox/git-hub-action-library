@@ -39,7 +39,7 @@ function sourceHash(system: DeploySystem, scripts: readonly string[], environmen
 
 /**
  * The deploy action: builds the pushed branch once on the runner and deploys that build to Vercel
- * (`vercel build`, then `vercel deploy --prebuilt`), so Vercel never builds. `index` goes to production, `development`
+ * (`vercel build`, then `vercel deploy --prebuilt --archive=tgz`), so Vercel never builds. `index` goes to production, `development`
  * and each `<feature>.development` to a preview on its own domain; Dependabot's branches never deploy. The project is
  * linked from the Vercel API (`.vercel/project.json`, without pulling its variables, so no runtime secret reaches the
  * disk). A branch whose build would be the same as its last ready deployment (the same deployment key: Turborepo's
