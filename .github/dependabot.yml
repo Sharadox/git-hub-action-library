@@ -3,15 +3,24 @@ updates:
   - package-ecosystem: npm
     directory: /
     target-branch: development
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
     groups:
       minor-and-patch: { update-types: [minor, patch] }
+      major: { update-types: [major] }
     ignore:
+      # Sharadox's own libraries move through release-all and dependency-update.
+      - dependency-name: "@sharadox/*"
       - dependency-name: eslint
         update-types: [version-update:semver-major]
       - dependency-name: "@eslint/js"
         update-types: [version-update:semver-major]
+      # TypeScript stays on 6 until TypeDoc and typescript-eslint support 7.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
-    directories: ["/", "/branch-flow", "/branch-domain", "/verify", "/publish", "/prerelease", "/prerelease-delete"]
+    directories: ["/", "/branch-flow", "/branch-domain", "/deploy", "/verify", "/publish", "/prerelease-delete"]
     target-branch: development
     schedule: { interval: monthly }
+    groups:
+      # One pull request for every action in every folder.
+      actions: { patterns: ["*"] }
