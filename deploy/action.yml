@@ -16,6 +16,9 @@ inputs:
   npm-install-token:
     description: A read-only npm token for private packages (empty when every dependency is public).
     default: ""
+  library-link:
+    description: '"false" turns same-branch linking off (a site on hold): every branch takes releases as index does.'
+    default: "true"
   library-deploy-keys:
     description: Read-only deploy keys of the private libraries the repository links, as a JSON object (repository name → private key); empty without any.
     default: ""
@@ -43,6 +46,7 @@ runs:
       env:
         LIBRARY_DEPLOY_KEYS: ${{ inputs.library-deploy-keys }}
         NODE_AUTH_TOKEN: ${{ inputs.npm-install-token }}
+        LIBRARY_LINK: ${{ inputs.library-link }}
         LIBRARY_LINK_PRUNE: "true"
       # Same-branch linking (library-link-run): on a feature or development, each @sharadox library with unreleased
       # work on the same branch (else development) is built from GitHub and package.json points at it, in this

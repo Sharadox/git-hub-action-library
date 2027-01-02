@@ -37,6 +37,7 @@ from GitHub, so no prerelease ever goes to npm. Before the install, the link ste
   it, as on index;
 - a dependent held on an older line (`^0.32.6` when 0.54.1 is out) stays at its locked release;
 - on `index` (and tags, and Dependabot's branches) everything comes from npm as locked.
+- a repository with `library-link: "false"` (a site on hold) takes releases on every branch, as index does.
 
 Private libraries, which are not on npm, are reached over ssh with read-only deploy keys (`library-deploy-keys`, a JSON
 object of repository → private key, given to the link step alone, through an ssh agent, GitHub's host key pinned) and

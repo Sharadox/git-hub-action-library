@@ -70,6 +70,7 @@ const shortHash = (text: string) => createHash("sha256").update(text).digest("he
  * then change with every linked commit). Never committed: only the run's checkout changes.
  * `LIBRARY_DEPLOY_KEYS` (names only are read here) and `LIBRARY_PRIVATE_REPOSITORIES` (comma-separated) name the
  * private repositories; `LIBRARY_LINK_FOLDERS` (JSON, repository → folder) local folders built in place;
+ * `LIBRARY_LINK` `"false"` turns linking off (a site on hold: releases as on index, private ones still from their tags);
  * `LIBRARY_LINK_PRUNE` `"true"` removes the folder's other packages (a folder restored from a cache). When anything is
  * linked, `LIBRARY_LINKED=true` goes to `GITHUB_ENV` (the install then updates the lockfile, and the checks run the
  * whole browser test suite), `built` (whether anything was built) and `key` (of the packages used) to
@@ -87,9 +88,12 @@ export async function runLibraryLink(environment: Environment, write: Write, sys
     ...deployKeyRepositories(environment.LIBRARY_DEPLOY_KEYS),
     ...(environment.LIBRARY_PRIVATE_REPOSITORIES ?? "").split(",").map((name) => name.trim()),
   ]);
+  // A repository that doesn't link (a site on hold) takes releases everywhere, as index does.
+  const off = environment.LIBRARY_LINK === "false";
+  if (off) write("Linking is off for this repository: releases as locked.");
   const plan = await planLibraryLinks(
     {
-      branch: environment.GITHUB_REF_NAME ?? "",
+      branch: off ? "index" : (environment.GITHUB_REF_NAME ?? ""),
       manifest: JSON.parse(manifestText) as Manifest,
       lockfile: system.readText("pnpm-lock.yaml"),
       privateRepositories,
