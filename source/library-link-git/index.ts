@@ -234,8 +234,11 @@ export function createGitLinkSystem(options: GitLinkOptions, spawn: Spawn, files
       }
     },
     buildFolder: async (directory, tarball) => {
-      // readFolder read it while planning.
-      const manifest = JSON.parse(files.readText(`${directory}/package.json`)!) as Manifest;
+      // readFolder read it while planning; a worktree removed since (merged meanwhile) has none any more.
+      const text = files.readText(`${directory}/package.json`);
+      if (text === null)
+        throw new Error(`${directory} has no package.json any more (was its worktree removed while linking?)`);
+      const manifest = JSON.parse(text) as Manifest;
       const repository = basename(tarball, ".tgz");
       await buildScript(repository, manifest, directory);
       await pack(repository, directory, tarball);

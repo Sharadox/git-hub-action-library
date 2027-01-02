@@ -265,4 +265,13 @@ describe("createGitLinkSystem", () => {
     await createGitLinkSystem(options, plain.spawn, bare.files).buildFolder("/w/plain", "/links/plain-local.tgz");
     expect(plain.calls).toEqual(["/w/plain $ pnpm pack --pack-destination /work/pack/plain-local"]);
   });
+
+  test("a local folder gone after planning (its worktree removed meanwhile) is named, not a null manifest", async () => {
+    const { spawn, calls } = shell();
+    const { files } = disk();
+    await expect(
+      createGitLinkSystem(options, spawn, files).buildFolder("/w/removed", "/links/removed-local.tgz"),
+    ).rejects.toThrow("/w/removed has no package.json any more (was its worktree removed while linking?)");
+    expect(calls).toEqual([]);
+  });
 });

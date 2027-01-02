@@ -1,12 +1,13 @@
 {
   "name": "@sharadox/git-hub-action-library",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Reusable GitHub Actions for the Sharadox branch flow (index, development, <feature>.development): check branch names, verify with pnpm and Turborepo, serve branch domains on Vercel and publish to npm.",
   "private": false,
   "license": "SEE LICENSE IN LICENSE.md",
   "author": "Sharadox <contact@sharadox.com>",
   "type": "module",
   "exports": {
+    "./documentation.json": "./documentation.json",
     "./*/type": {
       "sharadox-source": "./source/*/type.ts",
       "types": "./distribution/*/type.d.ts"
@@ -21,7 +22,8 @@
     "distribution",
     "LICENSE.md",
     "source/license",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "documentation.json"
   ],
   "engines": {
     "node": ">=26"
@@ -32,12 +34,12 @@
   },
   "scripts": {
     "build": "rm -rf distribution && tsc -p tsconfig.build.json",
-    "lint": "eslint --max-warnings=0 .",
+    "lint": "eslint --max-warnings=0 . && documentation-generate --check",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "type-check": "tsc --noEmit",
     "test:unit": "vitest run --coverage",
-    "documentation:build": "typedoc",
+    "documentation:build": "documentation-generate",
     "verify": "turbo run format:check lint type-check test:unit build",
     "prepare": "husky || true"
   },
@@ -52,7 +54,7 @@
     "type": "git",
     "url": "git+https://github.com/Sharadox/git-hub-action-library.git"
   },
-  "homepage": "https://github.com/Sharadox/git-hub-action-library#readme",
+  "homepage": "https://sharadox.com/en/documentation/git-hub-action-library",
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@types/node": "^26.6.6",
@@ -66,6 +68,7 @@
     "typedoc": "^0.28.20",
     "typescript": "6.0.3",
     "typescript-eslint": "^8.73.0",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.1",
+    "@sharadox/library-build-web-library": "0.4.1-development.70"
   }
 }

@@ -1,0 +1,1739 @@
+{
+  "name": "@sharadox/git-hub-action-library",
+  "description": "Reusable GitHub Actions for the Sharadox branch flow (index, development, <feature>.development): check branch names, verify with pnpm and Turborepo, serve branch domains on Vercel and publish to npm.",
+  "homepage": "https://sharadox.com/en/documentation/git-hub-action-library",
+  "install": "pnpm add @sharadox/git-hub-action-library",
+  "guide": "Reusable GitHub Actions for one branch flow, used by every Sharadox repository and open to anyone:\n\n```\n<feature>.development  ──squash──▶  development  ──merge──▶  index (production)\n```\n\n- `index` is production, `development` integrates finished features, and each piece of work has its own `<feature>.development` branch.\n- Branch names are subdomains. A repository with a base domain serves `index` on `<domain>`, `development` on `development.<domain>` and `<feature>.development` on `<feature>.development.<domain>`.\n- The production and integration names are inputs, so other teams can use `main` and `staging`.\n\n| Action              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |\n| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |\n| `branch-flow`       | Fails when a branch name is outside the flow, or a pull request merges the wrong way.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |\n| `verify`            | Checks out, checks that package.json `engines.node` names the current Node.js LTS (`.node-version` is `lts/*`), links the libraries (same-branch linking, below), installs with pnpm (with private packages on npm, using a read-only npm token) and runs Turborepo tasks, the browser tests (`test:end-to-end`) in a Turborepo run of their own. `shard` (`2/4`) runs one shard of the browser tests (Playwright's `--shard`, part of the cache key, so `development` replays each shard). `browser-test-selection: changed` runs, on a `<feature>.development` branch whose change since `development` is only browser test files and their screenshots, just those files (outside the cache, after restoring the build); any other change, linked libraries and every other branch run the whole suite. It can install Playwright's Chromium (on its own when Ubuntu's package mirrors are unreachable, as the runner image already has its libraries) and keep the test results on failure (one artifact per shard). |\n| `deploy`            | Links the libraries as `verify` does, then builds the pushed branch once on the runner and deploys that build to Vercel (`vercel build`, then `vercel deploy --prebuilt`), so Vercel never builds: `index` to production, `development` and each feature to a preview served on its branch domain; Dependabot branches never deploy. Vercel sets its system variables only when it builds itself, so the action sets the ones a build reads (`VERCEL_ENV`, `VERCEL_GIT_COMMIT_REF`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`…) and a `NEXT_DEPLOYMENT_ID` of its own, for Skew Protection. It links the project from the Vercel API (no `vercel pull`, so no runtime secret reaches the disk), and skips a branch whose build would be the same as its last ready deployment unless `force` is `\"true\"`.                                                                                                                                                                                                     |\n| `branch-domain`     | On branch create/delete, adds or removes `<feature>.development.<base-domain>` on a Vercel project. Deployments are kept; Vercel expires them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |\n| `publish`           | On a `v<version>` tag on production: checks the tag, runs the checks, publishes to npm (provenance for public packages, Trusted Publishing when no token is given; `npm-publish: \"false\"` keeps a private package off npm) and attaches the package, packed with the tag's own package.json, to a GitHub release.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |\n| `prerelease-delete` | When a `<feature>.development` branch is deleted: deletes its dist-tag (npm keeps the versions) with Trusted Publishing when no token is given. `development`'s tag stays. Prereleases are no longer published (same-branch linking replaced them in 0.5.0): this only clears the tags of features from before.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |\n\nUntil version 0.3.0, `prerelease-delete` was called `prerelease-cleanup` (tags up to v0.2.2 keep that folder). The tool's workflow generator (`sharadox-tool/source/workflow-file`, which writes `uses: …/prerelease-cleanup@…`) switches to `…/prerelease-delete@…` together with the first released tag that has it.\n\nThe check names stay `Branch flow` and `Verify`, because the actions are steps inside your own jobs, so rulesets requiring those checks keep working. A sharded suite runs `verify` in several jobs (the checks, then a matrix of browser test shards with `fail-fast: false`, so every shard runs to the end), and one last job named `Verify` passes only when they all did.\n\n## Same-branch linking\n\nOn `<feature>.development` and `development`, `verify`, `deploy` and `publish` take unreleased library work straight\nfrom GitHub, so no prerelease ever goes to npm. Before the install, the link step (`library-link-run`) looks at every\n`@sharadox/<repository>` dependency and development dependency:\n\n- a library whose branch of the same name exists (else its `development`) and differs from its last release (its files, workflows aside) is\n  checked out, built against the libraries linked below it (their own dependencies first), packed into\n  `../library-link/<repository>-<key>.tgz` (the key: its commit and its package.json) and the repository's\n  package.json points at it (`file:`), in the run's checkout only; the install then updates the lockfile;\n- a library whose branch is exactly its last release (the same files as its `v<version>` tag, workflows aside) stays as the lockfile has\n  it, as on index;\n- a dependent held on an older line (`^0.32.6` when 0.54.1 is out) stays at its locked release;\n- on `index` (and tags, and Dependabot's branches) everything comes from npm as locked.\n- a repository with `library-link: \"false\"` (a site on hold) takes releases on every branch, as index does.\n\nPrivate libraries, which are not on npm, are reached over ssh with read-only deploy keys (`library-deploy-keys`, a JSON\nobject of repository → private key, given to the link step alone, through an ssh agent, GitHub's host key pinned) and\nbuilt from their branch, or from the release tag the lockfile names wherever a release is taken. When anything is\nlinked, the whole browser test suite runs and the step summary lists what was linked. Built libraries are kept in the\nbranch's Actions cache, so a later run rebuilds only what changed. Paths are written from the repository, so\nTurborepo's cache keys (and the deploy key) change with every linked commit and never replay stale library code.\n\n## Use\n\n```yaml\n# .github/workflows/continuous-integration.yml\nname: Continuous integration\non:\n  push:\n  pull_request:\n    branches: [index, development]\njobs:\n  branch-flow:\n    name: Branch flow\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Sharadox/git-hub-action-library/branch-flow@v0.1.0\n  verify:\n    name: Verify\n    if: github.event_name == 'push'\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Sharadox/git-hub-action-library/verify@v0.1.0\n        with:\n          tasks: format:check lint type-check test:unit build test:end-to-end\n          browser: \"true\"\n          npm-install-token: ${{ secrets.NPM_INSTALL_TOKEN }}\n          turborepo-token: ${{ secrets.TURBOREPO_TOKEN }}\n          turborepo-team: ${{ vars.TURBOREPO_TEAM }}\n          turborepo-remote-cache-signature-key: ${{ secrets.TURBOREPO_REMOTE_CACHE_SIGNATURE_KEY }}\n```\n\n```yaml\n# .github/workflows/branch-domain.yml\nname: Branch domain\non: [create, delete]\njobs:\n  domain:\n    name: Branch domain\n    if: github.event.ref_type == 'branch'\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Sharadox/git-hub-action-library/branch-domain@v0.1.0\n        with:\n          base-domain: ${{ vars.BASE_DOMAIN }}\n          vercel-project-id: ${{ vars.VERCEL_PROJECT_ID }}\n          vercel-team-id: ${{ vars.VERCEL_TEAM_ID }}\n          vercel-token: ${{ secrets.VERCEL_TOKEN }}\n```\n\n```yaml\n# .github/workflows/publish.yml\nname: Publish\non:\n  push:\n    tags: [\"v*\"]\npermissions:\n  contents: write\n  id-token: write\njobs:\n  publish:\n    name: Publish\n    runs-on: ubuntu-latest\n    steps:\n      - uses: Sharadox/git-hub-action-library/publish@v0.1.0\n```\n\nA repository that installs private packages from npm passes its read-only `npm-install-token` to `verify`, `deploy` and\n`publish` alike; one that links private libraries passes `library-deploy-keys` the same way: each gives it to the install step alone (the publish step gets `npm-token`). All inputs, with defaults,\nare in each action's `action.yml`. Every secret and variable belongs to the calling repository; none is shared between repositories.\n\n## The code behind the actions\n\nThe decisions are plain TypeScript functions in `source/`, published to npm as `@sharadox/git-hub-action-library`. Use them in your own tools:\n\n| Import                                                            | Exports                                                                                                                                                             |\n| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |\n| `@sharadox/git-hub-action-library/branch`                         | `parseBranch(branch, names?)` → production, integration, feature (with its name), dependabot or invalid; `DEFAULT_BRANCH_NAMES`                                     |\n| `…/branch-flow`                                                   | `checkBranchFlow({ branch, target?, names? })` → list of problems                                                                                                   |\n| `…/branch-domain`                                                 | `branchDomain(branch, baseDomain, names?)` → the branch's address, or `undefined`                                                                                   |\n| `…/release-tag`                                                   | `checkReleaseTag({ tag, version, isPrivate, onProduction })` → list of problems                                                                                     |\n| `…/vercel-domain`                                                 | `updateBranchDomain({ event, domain, branch, project, team, token, fetch? })`                                                                                       |\n| `…/deployment-plan`                                               | `deploymentPlan({ branch, commit, owner, repository, baseDomain, runId, runAttempt, names? })` → target, address, build variables and CLI arguments, or `undefined` |\n| `…/vercel-project-file`                                           | `vercelProjectFile({ project, team, scripts, configuration? })` → the text of `.vercel/project.json`                                                                |\n| `…/action-output`                                                 | `reportErrors(errors, write)` → exit code; `reportNotice(message, write)`                                                                                           |\n| `…/branch-flow-run`, `…/branch-domain-run`, `…/release-check-run` | the actions' entry logic, reading environment variables                                                                                                             |\n\n```ts\nimport { branchDomain } from \"@sharadox/git-hub-action-library/branch-domain\";\n\nbranchDomain(\"login.development\", \"platform.sharadox.com\"); // \"login.development.platform.sharadox.com\"\n```\n\nThe actions run the TypeScript directly with the current Node LTS (`--conditions=sharadox-source`), so there's no build step between a change and a tag. Every function has unit tests at 100% coverage (`pnpm test:unit`).\n\n### Also exported\n\nSmaller parts, mostly building blocks of the main exports:\n\n- `…/deploy-run`: runDeploy(environment, write, system): the deploy action (`VERCEL_VERSION`, `DEPLOYMENT_KEY_VERSION`)\n- `…/install-run`: runInstall(environment, system) and installPlan(environment, name?): the install step of `verify` and `deploy` (frozen lockfile, or updated after linking)\n- `…/library-link`: planLibraryLinks(input, source), linkReference(branch, references), latestRelease(references), follows(range, latest), lockfileVersion(lockfile, name): what a branch links\n- `…/library-link-run`: runLibraryLink(environment, write, system), rewriteManifest(text, specs), deployKeyRepositories(text): the link step\n- `…/library-link-git`: createGitLinkSystem(options, spawn, files), repositoryAddress(repository, deployKeys), GITHUB_HOST_KEY: reading and building libraries with git, pnpm and ssh agents\n- `…/check-run`: runChecks(environment, write, system): the check step of `verify` (`TASKS`, `SHARD`, `BROWSER_TEST_SELECTION`, `LIBRARY_LINKED`)\n- `…/browser-test-select`: browserTestSelect(changed, testFiles) → the browser test files a feature push needs, or null for the whole suite; fileFilter(path) → Playwright's file filter for one path\n- `…/prerelease-run`: runDistTag(environment, write, files?): the prerelease-delete action's step",
+  "modules": [
+    {
+      "name": "action-output",
+      "summary": "",
+      "exports": [
+        {
+          "name": "reportErrors",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/action-output",
+          "signatures": ["reportErrors(errors: readonly string[], write: Write): number"],
+          "summary": "Writes each problem as a GitHub error annotation. Returns the process exit code: 1 when there were problems.",
+          "examples": ["process.exitCode = reportErrors([\"Only development merges into index.\"], console.log);"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "reportNotice",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/action-output",
+          "signatures": ["reportNotice(message: string, write: Write): void"],
+          "summary": "Writes a GitHub notice annotation, shown on the workflow run's summary.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "Write",
+          "kind": "type",
+          "import": "@sharadox/git-hub-action-library/action-output/type",
+          "signatures": ["type Write = (line: string) => void"],
+          "summary": "Where action output goes; `console.log` in a workflow, a mock in tests.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "Environment",
+          "kind": "type",
+          "import": "@sharadox/git-hub-action-library/action-output/type",
+          "signatures": ["type Environment = Readonly<Record<string, string | undefined>>"],
+          "summary": "Environment variables, as `process.env` holds them.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "branch",
+      "summary": "",
+      "exports": [
+        {
+          "name": "DEFAULT_BRANCH_NAMES",
+          "kind": "constant",
+          "import": "@sharadox/git-hub-action-library/branch",
+          "signatures": ["DEFAULT_BRANCH_NAMES: BranchNames"],
+          "summary": "The Sharadox branch names: `index` is production and `development` integrates features.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "parseBranch",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/branch",
+          "signatures": ["parseBranch(branch: string, names?: BranchNames): BranchKind"],
+          "summary": "Tells what a branch is in the flow: production, integration, a feature (`<feature>.<integration>`), Dependabot's,\nor invalid.",
+          "examples": [
+            "parseBranch(\"contact-form.development\"); // { kind: \"feature\", feature: \"contact-form\" }"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "BranchNames",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/branch/type",
+          "signatures": ["interface BranchNames"],
+          "summary": "The two long-lived branches of a repository.",
+          "examples": [],
+          "members": [
+            {
+              "name": "production",
+              "type": "string",
+              "optional": false,
+              "summary": "Production, for example `index`.",
+              "default": ""
+            },
+            {
+              "name": "integration",
+              "type": "string",
+              "optional": false,
+              "summary": "Where finished features are integrated before production, for example `development`.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "BranchKind",
+          "kind": "type",
+          "import": "@sharadox/git-hub-action-library/branch/type",
+          "signatures": [
+            "type BranchKind = { kind: \"production\" } | { kind: \"integration\" } | { kind: \"feature\"; feature: string } | { kind: \"dependabot\" } | { kind: \"invalid\" }"
+          ],
+          "summary": "What a branch is in the flow.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "branch-domain",
+      "summary": "",
+      "exports": [
+        {
+          "name": "branchDomain",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/branch-domain",
+          "signatures": ["branchDomain(branch: string, baseDomain: string, names?: BranchNames): string | undefined"],
+          "summary": "The address a branch is served on: the branch name is the subdomain of the repository's base domain. Production\nis the base domain itself; Dependabot's and invalid branches have none.",
+          "examples": [
+            "branchDomain(\"login.development\", \"platform.sharadox.com\"); // \"login.development.platform.sharadox.com\""
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "branch-domain-run",
+      "summary": "",
+      "exports": [
+        {
+          "name": "runBranchDomain",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/branch-domain-run",
+          "signatures": ["runBranchDomain(environment: Environment, write: Write, fetch?: Fetch): Promise<number>"],
+          "summary": "The branch-domain action: when a `<feature>.<integration>` branch is created or deleted, adds or removes\n`<feature>.<integration>.<BASE_DOMAIN>` on the Vercel project. Deployments are kept (Vercel expires them). Repositories without a base domain are skipped.\nReads `EVENT`, `BRANCH`, `BASE_DOMAIN`, `INTEGRATION_BRANCH`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID` and\n`VERCEL_TOKEN`. Returns the exit code.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "branch-flow",
+      "summary": "",
+      "exports": [
+        {
+          "name": "checkBranchFlow",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/branch-flow",
+          "signatures": ["checkBranchFlow(properties: BranchFlowCheck): string[]"],
+          "summary": "Checks a branch against the flow: every branch is production, integration, `<feature>.<integration>` or\nDependabot's; only integration merges into production; only features and Dependabot merge into integration.\nReturns the problems found (empty when the flow is respected).",
+          "examples": [
+            "checkBranchFlow({ branch: \"login.development\", target: \"index\" }); // [\"Only development merges into index.\"]"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "BranchFlowCheck",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/branch-flow/type",
+          "signatures": ["interface BranchFlowCheck"],
+          "summary": "A push (no target) or a pull request from `branch` into `target`.",
+          "examples": [],
+          "members": [
+            {
+              "name": "branch",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "target",
+              "type": "string",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "names",
+              "type": "BranchNames",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "branch-flow-run",
+      "summary": "",
+      "exports": [
+        {
+          "name": "runBranchFlow",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/branch-flow-run",
+          "signatures": ["runBranchFlow(environment: Environment, write: Write): number"],
+          "summary": "The branch-flow action: reads `BRANCH`, `TARGET` (empty on pushes), `PRODUCTION_BRANCH` and `INTEGRATION_BRANCH`\nand reports any problem. Returns the exit code.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "browser-test-select",
+      "summary": "",
+      "exports": [
+        {
+          "name": "browserTestSelect",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/browser-test-select",
+          "signatures": ["browserTestSelect(changed: string[] | null, testFiles: string[]): string[] | null"],
+          "summary": "The browser tests a feature push needs, from the files it changed since development: when it changed only browser\ntest files and their screenshots, those test files (a screenshot counts for every test file of its folder, which\nshare the snapshot folder); otherwise null, the whole suite. The tests visit the running site, so no import graph\nsays which of them a source file affects: any other change, no change (the libraries may differ), an unknown change\n(null) or nothing left to run (a deleted test file) runs them all.",
+          "examples": [
+            "browserTestSelect([\"src/app/[locale]/license/end-to-end-test.ts\"], testFiles); // [\"src/app/[locale]/license/end-to-end-test.ts\"]\nbrowserTestSelect([\"src/app/[locale]/license/page.tsx\"], testFiles); // null"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "fileFilter",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/browser-test-select",
+          "signatures": ["fileFilter(path: string): string"],
+          "summary": "A test file as the regular expression Playwright's command line matches files with: every special character\nescaped (`[locale]`), and the end anchored, so `end-to-end-test.ts` never picks its folder's\n`visual-end-to-end-test.ts`.",
+          "examples": [
+            "fileFilter(\"src/app/[locale]/end-to-end-test.ts\"); // \"src/app/\\\\[locale\\\\]/end-to-end-test\\\\.ts$\""
+          ],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "check-run",
+      "summary": "",
+      "exports": [
+        {
+          "name": "runChecks",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/check-run",
+          "signatures": ["runChecks(environment: Environment, write: Write, system: CheckSystem): number"],
+          "summary": "Runs a repository's checks through Turborepo: the tasks in `TASKS` (space-separated), then the browser tests\n(`test:end-to-end`) in a Turborepo run of their own, so Playwright's arguments reach them alone. `SHARD` (`2/4`)\nruns one shard of them, the shard part of the cache key, so development replays each shard. With\n`BROWSER_TEST_SELECTION` `changed`, a feature branch (`<feature>.development`) whose change since development is only\nbrowser test files and screenshots (`browserTestSelect`) restores the build through Turborepo and runs just those\nfiles with Playwright, outside the cache (development runs the whole suite, so nothing would replay them); any other\nchange, linked libraries (`LIBRARY_LINKED`, from same-branch linking), and every other branch (development,\nindex), run the whole suite. The browser tests run even when another\ncheck failed, so one run reports every failure. Returns the first failing exit code, or 0.",
+          "examples": ["process.exitCode = runChecks(process.env, console.log, system);"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "CheckSystem",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/check-run/type",
+          "signatures": ["interface CheckSystem"],
+          "summary": "How the checks reach the outside world (replaced in tests).",
+          "examples": [],
+          "members": [
+            {
+              "name": "run",
+              "type": "(command: string, args: string[], environment: Environment) => number",
+              "optional": false,
+              "summary": "Runs a program with these variables, its output in the log; returns its exit code.",
+              "default": ""
+            },
+            {
+              "name": "output",
+              "type": "(command: string, args: string[], environment: Environment) => string | null",
+              "optional": false,
+              "summary": "Runs a program and returns what it printed, or null when it fails.",
+              "default": ""
+            },
+            {
+              "name": "changedFiles",
+              "type": "() => string[] | null",
+              "optional": false,
+              "summary": "The files the pushed commit changed since it left development, or null when git can't tell.",
+              "default": ""
+            },
+            {
+              "name": "testFiles",
+              "type": "() => string[]",
+              "optional": false,
+              "summary": "Every browser test file of the repository.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "deploy-run",
+      "summary": "",
+      "exports": [
+        {
+          "name": "VERCEL_VERSION",
+          "kind": "constant",
+          "import": "@sharadox/git-hub-action-library/deploy-run",
+          "signatures": ["VERCEL_VERSION: \"69.12.0\""],
+          "summary": "The Vercel CLI every deployment uses, pinned so a new release can't change a deployment unannounced.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "DEPLOYMENT_KEY_VERSION",
+          "kind": "constant",
+          "import": "@sharadox/git-hub-action-library/deploy-run",
+          "signatures": ["DEPLOYMENT_KEY_VERSION: \"1\""],
+          "summary": "Part of every deployment key: raised when the way a build is made changes, so every branch deploys again.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "runDeploy",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/deploy-run",
+          "signatures": ["runDeploy(environment: Environment, write: Write, system: DeploySystem): Promise<number>"],
+          "summary": "The deploy action: builds the pushed branch once on the runner and deploys that build to Vercel\n(`vercel build`, then `vercel deploy --prebuilt`), so Vercel never builds. `index` goes to production, `development`\nand each `<feature>.development` to a preview on its own domain; Dependabot's branches never deploy. The project is\nlinked from the Vercel API (`.vercel/project.json`, without pulling its variables, so no runtime secret reaches the\ndisk). A branch whose build would be the same as its last ready deployment (the same deployment key: Turborepo's\nbuild hash, or the commit's tree for a site without a build, with `vercel.json`) isn't deployed again, unless\n`FORCE` is `\"true\"`. Reads `GITHUB_REF_NAME`, `GITHUB_SHA`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`,\n`GITHUB_RUN_ATTEMPT`, `GITHUB_STEP_SUMMARY`, `BASE_DOMAIN`, `VERCEL_PROJECT_ID`, `VERCEL_TEAM_ID`, `VERCEL_TOKEN`\nand `FORCE`. Returns the exit code.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "RunResult",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/deploy-run/type",
+          "signatures": ["interface RunResult"],
+          "summary": "What a program run by the deploy action gives back.",
+          "examples": [],
+          "members": [
+            {
+              "name": "status",
+              "type": "number",
+              "optional": false,
+              "summary": "The exit code.",
+              "default": ""
+            },
+            {
+              "name": "output",
+              "type": "string",
+              "optional": false,
+              "summary": "What it wrote to its standard output, when captured (otherwise it goes to the log).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "DeploySystem",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/deploy-run/type",
+          "signatures": ["interface DeploySystem"],
+          "summary": "How the deploy action reaches the outside world (replaced in tests).",
+          "examples": [],
+          "members": [
+            {
+              "name": "fetch",
+              "type": "Fetch",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "run",
+              "type": "(command: string, args: string[], options: { environment: Record<string, string | undefined>; capture?: boolean }) => RunResult",
+              "optional": false,
+              "summary": "Runs a program with exactly these variables; `capture` keeps its standard output instead of logging it.",
+              "default": ""
+            },
+            {
+              "name": "readText",
+              "type": "(path: string) => string | undefined",
+              "optional": false,
+              "summary": "A file's text, or undefined when it doesn't exist.",
+              "default": ""
+            },
+            {
+              "name": "writeText",
+              "type": "(path: string, text: string) => void",
+              "optional": false,
+              "summary": "Writes a file, making its folder.",
+              "default": ""
+            },
+            {
+              "name": "appendText",
+              "type": "(path: string, text: string) => void",
+              "optional": false,
+              "summary": "Adds to a file (the job summary).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "deployment-plan",
+      "summary": "",
+      "exports": [
+        {
+          "name": "deploymentPlan",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/deployment-plan",
+          "signatures": ["deploymentPlan(properties: DeploymentInput): DeploymentPlan | undefined"],
+          "summary": "How continuous integration builds a branch and sends the build to Vercel (`vercel build`, then\n`vercel deploy --prebuilt`): the production branch to production, `development` and each feature to a preview\non its own subdomain; Dependabot's and invalid branches never deploy (undefined). Vercel sets its system variables\nonly when it builds itself, so the plan sets the ones the sites read while building (the environment, the branch,\nthe branch's and the production's domain), and a deployment identifier of its own (`NEXT_DEPLOYMENT_ID`, unique per\nrun, at most 32 characters, never `dpl_`), which keeps Skew Protection working for a build made outside Vercel.\nThe deployment carries GitHub's metadata, so Vercel links it to the commit and serves it on the branch's domains.",
+          "examples": [
+            "deploymentPlan({ branch: \"login.development\", commit, owner: \"Sharadox\", repository: \"sharadox-web-application\",\n  baseDomain: \"sharadox.com\", runId: \"1\", runAttempt: \"1\" })!.address; // \"https://login.development.sharadox.com\""
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "DeploymentInput",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/deployment-plan/type",
+          "signatures": ["interface DeploymentInput"],
+          "summary": "What a deployment is made from: the pushed branch and commit, the repository, and the site's domain.",
+          "examples": [],
+          "members": [
+            {
+              "name": "branch",
+              "type": "string",
+              "optional": false,
+              "summary": "The pushed branch (`index`, `development`, `<feature>.development`).",
+              "default": ""
+            },
+            {
+              "name": "commit",
+              "type": "string",
+              "optional": false,
+              "summary": "The pushed commit's full hash.",
+              "default": ""
+            },
+            {
+              "name": "owner",
+              "type": "string",
+              "optional": false,
+              "summary": "The repository's owner on GitHub (`Sharadox`).",
+              "default": ""
+            },
+            {
+              "name": "repository",
+              "type": "string",
+              "optional": false,
+              "summary": "The repository's name.",
+              "default": ""
+            },
+            {
+              "name": "baseDomain",
+              "type": "string",
+              "optional": false,
+              "summary": "The site's production domain (the repository's `BASE_DOMAIN`); empty keeps Vercel's own addresses.",
+              "default": ""
+            },
+            {
+              "name": "runId",
+              "type": "string",
+              "optional": false,
+              "summary": "The workflow run's id (`GITHUB_RUN_ID`), which makes the deployment identifier unique.",
+              "default": ""
+            },
+            {
+              "name": "runAttempt",
+              "type": "string",
+              "optional": false,
+              "summary": "The workflow run's attempt (`GITHUB_RUN_ATTEMPT`).",
+              "default": ""
+            },
+            {
+              "name": "names",
+              "type": "BranchNames",
+              "optional": true,
+              "summary": "The branch names, `index` and `development` by default.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "DeploymentPlan",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/deployment-plan/type",
+          "signatures": ["interface DeploymentPlan"],
+          "summary": "How a branch is built and deployed on Vercel.",
+          "examples": [],
+          "members": [
+            {
+              "name": "target",
+              "type": "\"production\" | \"preview\"",
+              "optional": false,
+              "summary": "Production for the production branch, a preview for every other one.",
+              "default": ""
+            },
+            {
+              "name": "address",
+              "type": "string | undefined",
+              "optional": false,
+              "summary": "The address the deployment is served on (the branch's domain), when the site has a domain.",
+              "default": ""
+            },
+            {
+              "name": "environment",
+              "type": "Record<string, string>",
+              "optional": false,
+              "summary": "The variables Vercel sets when it builds itself, for `vercel build` and the site's build.",
+              "default": ""
+            },
+            {
+              "name": "buildArguments",
+              "type": "string[]",
+              "optional": false,
+              "summary": "The Vercel CLI's arguments for the build.",
+              "default": ""
+            },
+            {
+              "name": "deployArguments",
+              "type": "string[]",
+              "optional": false,
+              "summary": "The Vercel CLI's arguments for the deployment of that build.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "install-run",
+      "summary": "",
+      "exports": [
+        {
+          "name": "installPlan",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/install-run",
+          "signatures": ["installPlan(environment: Environment, name?: string): InstallPlan"],
+          "summary": "How a repository's dependencies are installed: pnpm with Husky's hooks off, the lockfile frozen, or updated after\nsame-branch linking (`LIBRARY_LINKED` is `\"true\"`: package.json then points at the linked libraries). A read-only\nnpm token for private packages (`NODE_AUTH_TOKEN`) reaches the install through a settings file that names the\nvariable, never its value, at a path of its own (`name` tells installs of one run apart).",
+          "examples": ["installPlan(process.env).args; // [\"install\", \"--frozen-lockfile\"]"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "runInstall",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/install-run",
+          "signatures": ["runInstall(environment: Environment, system: InstallSystem): number"],
+          "summary": "Installs a repository's dependencies (`installPlan`), the npm token's settings file removed right after, even when\nthe install fails (on the self-hosted runner the work folder stays between runs). Returns pnpm's exit code.",
+          "examples": ["process.exitCode = runInstall(process.env, system);"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "InstallSystem",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/install-run/type",
+          "signatures": ["interface InstallSystem"],
+          "summary": "How the install reaches the outside world (replaced in tests).",
+          "examples": [],
+          "members": [
+            {
+              "name": "run",
+              "type": "(command: string, args: string[], environment: Environment) => number",
+              "optional": false,
+              "summary": "Runs a program with exactly these variables, its output in the log; returns its exit code.",
+              "default": ""
+            },
+            {
+              "name": "writeText",
+              "type": "(path: string, text: string) => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "remove",
+              "type": "(path: string) => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "InstallPlan",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/install-run/type",
+          "signatures": ["interface InstallPlan"],
+          "summary": "One install: pnpm's arguments, its variables, and the npm token's settings file when there is a token.",
+          "examples": [],
+          "members": [
+            {
+              "name": "args",
+              "type": "string[]",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "environment",
+              "type": "Environment",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "settings",
+              "type": "{ path: string; text: string }",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "library-link",
+      "summary": "",
+      "exports": [
+        {
+          "name": "linkReference",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link",
+          "signatures": ["linkReference(branch: string, references: Record<string, string>): string | undefined"],
+          "summary": "The branch of a library a branch links: on `<feature>.development` the library's branch of the same name when it\nhas one, else its `development`; on `development` its `development`; on every other branch (index, Dependabot's)\nnone, as releases come from npm there. Undefined too when the library has no such branch.",
+          "examples": [
+            "linkReference(\"login.development\", { \"refs/heads/development\": \"…\" }); // \"refs/heads/development\""
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "lockfileVersion",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link",
+          "signatures": ["lockfileVersion(lockfile: string | null, name: string): string | undefined"],
+          "summary": "The version a pnpm lockfile resolves one of the repository's own dependencies to (its `importers` entry), or\nundefined without a lockfile or an entry.",
+          "examples": [
+            "lockfileVersion(readFileSync(\"pnpm-lock.yaml\", \"utf8\"), \"@sharadox/web-library\"); // \"0.14.0\""
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "latestRelease",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link",
+          "signatures": ["latestRelease(references: Readonly<Record<string, string>>): string | undefined"],
+          "summary": "A library's last release: its highest `v<major>.<minor>.<patch>` tag (prerelease tags left out), or undefined\nwhen it was never released.",
+          "examples": ["latestRelease({ \"refs/tags/v0.9.0\": \"…\", \"refs/tags/v0.10.0\": \"…\" }); // \"0.10.0\""],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "follows",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link",
+          "signatures": ["follows(range: string | undefined, latest: string | undefined): boolean"],
+          "summary": "Whether a dependent's range for a library follows the library's work: it takes the last release (`^`, `~`, `>=`\nor the exact version), or pins a prerelease, or the library was never released (or the range isn't one of those).\nA dependent held on an older line (`^0.32.6` when 0.54.1 is out) stays at its locked release instead.",
+          "examples": ["follows(\"^0.4.0\", \"0.4.2\"); // true\nfollows(\"^0.32.6\", \"0.54.1\"); // false"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "planLibraryLinks",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link",
+          "signatures": ["planLibraryLinks(input: LinkInput, source: LinkSource): Promise<LinkPlan>"],
+          "summary": "Plans how a branch takes its",
+          "examples": [
+            "const plan = await planLibraryLinks({ branch: \"login.development\", manifest, lockfile, privateRepositories }, source);\nplan.libraries.map(({ name }) => name); // [\"@sharadox/sharadox-design-web-library\", \"@sharadox/sharadox-web-library\"]"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "Manifest",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link/type",
+          "signatures": ["interface Manifest"],
+          "summary": "The parts of a package.json that linking reads and rewrites.",
+          "examples": [],
+          "members": [
+            {
+              "name": "name",
+              "type": "string",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "version",
+              "type": "string",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "scripts",
+              "type": "Record<string, string>",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "dependencies",
+              "type": "Record<string, string>",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "devDependencies",
+              "type": "Record<string, string>",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "publishConfig",
+              "type": "{ access?: string }",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LibraryFiles",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link/type",
+          "signatures": ["interface LibraryFiles"],
+          "summary": "What a commit (or a local folder) holds for linking: its package.json, its pnpm-lock.yaml (null without one).",
+          "examples": [],
+          "members": [
+            {
+              "name": "manifest",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "lockfile",
+              "type": "string | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "tree",
+              "type": "string",
+              "optional": false,
+              "summary": "The commit's tree hash: equal trees mean equal files (empty for a local folder).",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LinkSource",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link/type",
+          "signatures": ["interface LinkSource"],
+          "summary": "Where linking reads libraries from (GitHub through git, or local folders; replaced in tests).",
+          "examples": [],
+          "members": [
+            {
+              "name": "references",
+              "type": "(repository: string) => Promise<Record<string, string> | null>",
+              "optional": false,
+              "summary": "A repository's branches and tags (`refs/heads/…`, `refs/tags/…`, tags peeled to their commit), or null when it can't be reached.",
+              "default": ""
+            },
+            {
+              "name": "read",
+              "type": "(repository: string, commit: string) => Promise<LibraryFiles>",
+              "optional": false,
+              "summary": "A commit's package.json, lockfile and tree.",
+              "default": ""
+            },
+            {
+              "name": "tree",
+              "type": "(repository: string, commit: string) => Promise<string>",
+              "optional": false,
+              "summary": "A commit's tree hash.",
+              "default": ""
+            },
+            {
+              "name": "readFolder",
+              "type": "(directory: string) => Promise<LibraryFiles>",
+              "optional": false,
+              "summary": "A local folder's package.json and lockfile.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LinkedLibrary",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link/type",
+          "signatures": ["interface LinkedLibrary"],
+          "summary": "A library a branch builds from its source instead of taking it from npm.",
+          "examples": [],
+          "members": [
+            {
+              "name": "name",
+              "type": "string",
+              "optional": false,
+              "summary": "The package name, `@sharadox/<repository>`.",
+              "default": ""
+            },
+            {
+              "name": "repository",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "reference",
+              "type": "string",
+              "optional": false,
+              "summary": "What is built: `refs/heads/<branch>` or `refs/tags/v<version>` on GitHub, or a local folder's path.",
+              "default": ""
+            },
+            {
+              "name": "commit",
+              "type": "string",
+              "optional": false,
+              "summary": "The commit built (empty for a local folder).",
+              "default": ""
+            },
+            {
+              "name": "directory",
+              "type": "string",
+              "optional": true,
+              "summary": "A local folder (a sibling worktree) built in place instead of a commit from GitHub.",
+              "default": ""
+            },
+            {
+              "name": "manifest",
+              "type": "Manifest",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "manifestText",
+              "type": "string",
+              "optional": false,
+              "summary": "Its package.json as written (rewritten for the build).",
+              "default": ""
+            },
+            {
+              "name": "released",
+              "type": "boolean",
+              "optional": false,
+              "summary": "Taken at a released version (a private package, which isn't on npm): only its private dependencies are linked.",
+              "default": ""
+            },
+            {
+              "name": "dependencies",
+              "type": "string[]",
+              "optional": false,
+              "summary": "The",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LinkPlan",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link/type",
+          "signatures": ["interface LinkPlan"],
+          "summary": "What a branch links: the libraries to build (dependencies first) and the released versions taken from npm.",
+          "examples": [],
+          "members": [
+            {
+              "name": "libraries",
+              "type": "LinkedLibrary[]",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "versions",
+              "type": "Record<string, string>",
+              "optional": false,
+              "summary": "Released libraries taken at an exact version (a branch equal to its release), by package name.",
+              "default": ""
+            },
+            {
+              "name": "notes",
+              "type": "string[]",
+              "optional": false,
+              "summary": "One line per library looked at, for the log.",
+              "default": ""
+            },
+            {
+              "name": "dependencies",
+              "type": "string[]",
+              "optional": false,
+              "summary": "The repository's own",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LinkInput",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link/type",
+          "signatures": ["interface LinkInput"],
+          "summary": "What planning needs besides the source.",
+          "examples": [],
+          "members": [
+            {
+              "name": "branch",
+              "type": "string",
+              "optional": false,
+              "summary": "The branch being checked or built (`index`, `development`, `<feature>.development`).",
+              "default": ""
+            },
+            {
+              "name": "manifest",
+              "type": "Manifest",
+              "optional": false,
+              "summary": "The repository's own package.json and lockfile.",
+              "default": ""
+            },
+            {
+              "name": "lockfile",
+              "type": "string | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "privateRepositories",
+              "type": "ReadonlySet<string>",
+              "optional": false,
+              "summary": "Repositories whose packages aren't on npm for this run (private ones): always built from GitHub.",
+              "default": ""
+            },
+            {
+              "name": "folders",
+              "type": "Readonly<Record<string, string>>",
+              "optional": true,
+              "summary": "Local folders (sibling worktrees of the same feature) by repository, built in place.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "library-link-git",
+      "summary": "",
+      "exports": [
+        {
+          "name": "GITHUB_HOST_KEY",
+          "kind": "constant",
+          "import": "@sharadox/git-hub-action-library/library-link-git",
+          "signatures": [
+            "GITHUB_HOST_KEY: \"github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\""
+          ],
+          "summary": "GitHub's published ed25519 host key: ssh to github.com trusts this one alone.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "repositoryAddress",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link-git",
+          "signatures": ["repositoryAddress(repository: string, deployKeys: Readonly<Record<string, string>>): string"],
+          "summary": "Where git reaches a Sharadox repository: over ssh when there is a deploy key for it, else over https.",
+          "examples": ["repositoryAddress(\"web-library\", {}); // \"https://github.com/Sharadox/web-library.git\""],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "createGitLinkSystem",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link-git",
+          "signatures": ["createGitLinkSystem(options: GitLinkOptions, spawn: Spawn, files: GitFiles): GitLinkSystem"],
+          "summary": "Linking's GitHub side (`LinkSource` and the builds), through git and pnpm. References come from `git ls-remote`;\nfiles from a bare partial clone per repository (commits and trees fetched, a file's content only when read). A build\nfetches the one commit, replaces package.json (absolute paths to the linked libraries), installs (the lockfile\nupdated: `installPlan`), runs the `build` script when there is one, then packs into the tarball's path with the\npackage.json the repository being linked reads (its own paths). A repository with a deploy key is reached over ssh\nthrough an ssh agent of its own (the key reaches `ssh-add` on stdin, never a file or a command line), trusting only\nGitHub's host key; `close` stops the agents. A token (the tool's) goes to git as an https header in its environment.",
+          "examples": [
+            "const system = createGitLinkSystem({ folder, environment: process.env, deployKeys }, spawn, files);"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "CommandResult",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link-git/type",
+          "signatures": ["interface CommandResult"],
+          "summary": "What a program run gives back: its exit code, and what it printed when asked (`capture`).",
+          "examples": [],
+          "members": [
+            {
+              "name": "status",
+              "type": "number",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "output",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "Spawn",
+          "kind": "type",
+          "import": "@sharadox/git-hub-action-library/library-link-git/type",
+          "signatures": [
+            "type Spawn = (command: string, args: string[], options: { cwd?: string; environment: Environment; input?: string; capture?: boolean }) => Promise<CommandResult>"
+          ],
+          "summary": "Runs a program (replaced in tests): in `cwd`, with exactly these variables, `input` on its stdin.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "GitFiles",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link-git/type",
+          "signatures": ["interface GitFiles"],
+          "summary": "The file operations git linking needs (replaced in tests).",
+          "examples": [],
+          "members": [
+            {
+              "name": "readText",
+              "type": "(path: string) => string | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "writeText",
+              "type": "(path: string, text: string) => void",
+              "optional": false,
+              "summary": "Writes a file only its owner can read.",
+              "default": ""
+            },
+            {
+              "name": "remove",
+              "type": "(path: string) => void",
+              "optional": false,
+              "summary": "Removes a file or a folder and everything in it, if there.",
+              "default": ""
+            },
+            {
+              "name": "makeFolder",
+              "type": "(path: string) => void",
+              "optional": false,
+              "summary": "Makes a folder and its parents.",
+              "default": ""
+            },
+            {
+              "name": "list",
+              "type": "(folder: string) => string[]",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "rename",
+              "type": "(from: string, to: string) => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "GitLinkOptions",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link-git/type",
+          "signatures": ["interface GitLinkOptions"],
+          "summary": "How git linking reaches GitHub.",
+          "examples": [],
+          "members": [
+            {
+              "name": "folder",
+              "type": "string",
+              "optional": false,
+              "summary": "A work folder of the run's own (partial clones, packing, agents).",
+              "default": ""
+            },
+            {
+              "name": "buildParent",
+              "type": "string",
+              "optional": false,
+              "summary": "Where libraries are checked out to be built: the folder holding the packages' folder, so the paths packed\nlibraries carry (`../library-link/…`, resolved from the project installing them) reach it from a build too.",
+              "default": ""
+            },
+            {
+              "name": "environment",
+              "type": "Environment",
+              "optional": false,
+              "summary": "The variables every program gets (the npm install token among them, when there is one).",
+              "default": ""
+            },
+            {
+              "name": "deployKeys",
+              "type": "Readonly<Record<string, string>>",
+              "optional": false,
+              "summary": "Read-only deploy keys (private keys) by repository: those repositories are reached over ssh.",
+              "default": ""
+            },
+            {
+              "name": "token",
+              "type": "string",
+              "optional": true,
+              "summary": "A GitHub token for https (the tool's, on the server), sent as a header through git's environment.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "GitLinkSystem",
+          "kind": "type",
+          "import": "@sharadox/git-hub-action-library/library-link-git/type",
+          "signatures": [
+            "type GitLinkSystem = Pick<LinkSystem, \"references\" | \"read\" | \"tree\" | \"readFolder\" | \"build\" | \"buildFolder\"> & { close: () => Promise<void> }"
+          ],
+          "summary": "Linking's GitHub side: reading and building libraries with git, pnpm and ssh agents (`close` stops the agents).",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "library-link-run",
+      "summary": "",
+      "exports": [
+        {
+          "name": "DEFAULT_LINK_FOLDER",
+          "kind": "constant",
+          "import": "@sharadox/git-hub-action-library/library-link-run",
+          "signatures": ["DEFAULT_LINK_FOLDER: \"../library-link\""],
+          "summary": "Where the built libraries go, from the repository, unless `LIBRARY_LINK_FOLDER` says otherwise.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "rewriteManifest",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link-run",
+          "signatures": ["rewriteManifest(text: string, specs: Readonly<Record<string, string>>): string"],
+          "summary": "A package.json with some dependencies (and development dependencies) pointed elsewhere: `file:` a built\nlibrary. Written as Prettier writes package.json; the text itself when nothing\nchanges.",
+          "examples": [
+            "rewriteManifest(text, { \"@sharadox/web-library\": \"file:../library-link/web-library-0123456789abcdef.tgz\" });"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "deployKeyRepositories",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link-run",
+          "signatures": ["deployKeyRepositories(text: string | undefined): string[]"],
+          "summary": "The repositories a `LIBRARY_DEPLOY_KEYS` secret opens: a JSON object of repository name → read-only deploy key\n(private key). Anything else is refused without repeating it, as it holds keys.",
+          "examples": [
+            "deployKeyRepositories('{\"luis-pires-decor-web-library\":\"-----BEGIN OPENSSH PRIVATE KEY-----…\"}'); // [\"luis-pires-decor-web-library\"]"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "runLibraryLink",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/library-link-run",
+          "signatures": [
+            "runLibraryLink(environment: Environment, write: Write, system: LinkSystem): Promise<LinkResult>"
+          ],
+          "summary": "Same-branch linking, the first step of every install in continuous integration (and of the tool's\n`worktree-link`): plans the",
+          "examples": ["const { linked } = await runLibraryLink(process.env, console.log, system);"],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "LibraryBuild",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link-run/type",
+          "signatures": ["interface LibraryBuild"],
+          "summary": "One library to build: checked out (or its local folder), its package.json replaced, built and packed.",
+          "examples": [],
+          "members": [
+            {
+              "name": "library",
+              "type": "LinkedLibrary",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "manifest",
+              "type": "string",
+              "optional": false,
+              "summary": "The package.json it is packed with: its",
+              "default": ""
+            },
+            {
+              "name": "installManifest",
+              "type": "string",
+              "optional": false,
+              "summary": "The same package.json with absolute paths, for the library's own install.",
+              "default": ""
+            },
+            {
+              "name": "tarball",
+              "type": "string",
+              "optional": false,
+              "summary": "Where the packed library goes.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LinkSystem",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link-run/type",
+          "signatures": ["interface LinkSystem extends LinkSource"],
+          "summary": "How linking reaches the outside world (replaced in tests).",
+          "examples": [],
+          "members": [
+            {
+              "name": "build",
+              "type": "(build: LibraryBuild) => Promise<void>",
+              "optional": false,
+              "summary": "Builds and packs a library from GitHub (checkout, package.json replaced, install, build, pack) to its tarball.",
+              "default": ""
+            },
+            {
+              "name": "buildFolder",
+              "type": "(directory: string, tarball: string) => Promise<void>",
+              "optional": false,
+              "summary": "Builds and packs a local folder as it is (its own install) to the tarball.",
+              "default": ""
+            },
+            {
+              "name": "hashFile",
+              "type": "(path: string) => string",
+              "optional": false,
+              "summary": "A file's SHA-256, in hexadecimal.",
+              "default": ""
+            },
+            {
+              "name": "exists",
+              "type": "(path: string) => boolean",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "rename",
+              "type": "(from: string, to: string) => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "resolve",
+              "type": "(path: string) => string",
+              "optional": false,
+              "summary": "A path from the repository being linked, made absolute.",
+              "default": ""
+            },
+            {
+              "name": "list",
+              "type": "(folder: string) => string[]",
+              "optional": false,
+              "summary": "The names in a folder (none when it isn't there).",
+              "default": ""
+            },
+            {
+              "name": "remove",
+              "type": "(path: string) => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "readText",
+              "type": "(path: string) => string | null",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "writeText",
+              "type": "(path: string, text: string) => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "appendText",
+              "type": "(path: string, text: string) => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "LinkResult",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/library-link-run/type",
+          "signatures": ["interface LinkResult"],
+          "summary": "What linking did to the repository.",
+          "examples": [],
+          "members": [
+            {
+              "name": "linked",
+              "type": "boolean",
+              "optional": false,
+              "summary": "Whether any library is built from its source (the whole browser test suite then runs).",
+              "default": ""
+            },
+            {
+              "name": "originalManifest",
+              "type": "string",
+              "optional": true,
+              "summary": "package.json before linking, when linking changed it.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "prerelease",
+      "summary": "",
+      "exports": [
+        {
+          "name": "distTagOf",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/prerelease",
+          "signatures": ["distTagOf(branch: string): string | null"],
+          "summary": "The npm dist-tag a branch's prereleases went under (until 2027-01, when same-branch linking replaced them): `development` for the integration branch, the feature's name for\n`<feature>.development`, none for anything else (production publishes real versions from its tags). Throws for a\nfeature name npm can't use as a tag: one that reads as a version (`v2`, `1-x`) or `latest`.",
+          "examples": ["distTagOf(\"hero.development\"); // \"hero\""],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "prerelease-run",
+      "summary": "",
+      "exports": [
+        {
+          "name": "PrereleaseFiles",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/prerelease-run",
+          "signatures": ["interface PrereleaseFiles"],
+          "summary": "How the prerelease-delete step touches files: package.json and the step's outputs (replaced in tests).",
+          "examples": [],
+          "members": [
+            {
+              "name": "readPackage",
+              "type": "() => string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "output",
+              "type": "(line: string) => void",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "runDistTag",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/prerelease-run",
+          "signatures": ["runDistTag(environment: Environment, write: Write, files?: PrereleaseFiles): number"],
+          "summary": "The prerelease-delete action's first step, when a branch is deleted: outputs the dist-tag its prereleases went under (`tag`) and\nthe package's `name`, so the tag can be deleted; nothing for branches without prereleases. Returns the exit code.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "release-check-run",
+      "summary": "",
+      "exports": [
+        {
+          "name": "runReleaseCheck",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/release-check-run",
+          "signatures": ["runReleaseCheck(environment: Environment, write: Write, readPackage?: () => string): number"],
+          "summary": "The publish action's first step: checks `TAG` against package.json and `ON_PRODUCTION` (\"true\" when the tagged\ncommit is on the production branch). Returns the exit code.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "release-tag",
+      "summary": "",
+      "exports": [
+        {
+          "name": "checkReleaseTag",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/release-tag",
+          "signatures": ["checkReleaseTag(properties: ReleaseTag): string[]"],
+          "summary": "Checks a release tag before publishing: it must be on the production branch, equal `v` + package.json's version,\nand the package must not be private. Returns every problem found.",
+          "examples": [
+            "checkReleaseTag({ tag: \"v1.0.0\", version: \"1.0.0\", isPrivate: false, onProduction: true }); // []"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "ReleaseTag",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/release-tag/type",
+          "signatures": ["interface ReleaseTag"],
+          "summary": "What is known about a release tag when it is pushed.",
+          "examples": [],
+          "members": [
+            {
+              "name": "tag",
+              "type": "string",
+              "optional": false,
+              "summary": "The pushed tag, for example `v1.2.3`.",
+              "default": ""
+            },
+            {
+              "name": "version",
+              "type": "string",
+              "optional": false,
+              "summary": "The version in package.json.",
+              "default": ""
+            },
+            {
+              "name": "isPrivate",
+              "type": "boolean",
+              "optional": false,
+              "summary": "package.json's `private` field.",
+              "default": ""
+            },
+            {
+              "name": "onProduction",
+              "type": "boolean",
+              "optional": false,
+              "summary": "Whether the tagged commit is on the production branch.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "vercel-domain",
+      "summary": "",
+      "exports": [
+        {
+          "name": "updateBranchDomain",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/vercel-domain",
+          "signatures": ["updateBranchDomain(properties: BranchDomainUpdate): Promise<void>"],
+          "summary": "Adds a domain to a Vercel project, served from one git branch, or removes it (a domain already gone counts as\nremoved). Throws with Vercel's answer when the request is refused.",
+          "examples": [
+            "await updateBranchDomain({ event: \"create\", domain: \"login.development.sharadox.com\", branch: \"login.development\",\n  project: \"prj_…\", team: \"team_…\", token });"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "Fetch",
+          "kind": "type",
+          "import": "@sharadox/git-hub-action-library/vercel-domain/type",
+          "signatures": [
+            "type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text: () => Promise<string>; j…"
+          ],
+          "summary": "The subset of `fetch` the Vercel calls need, so tests can replace it.",
+          "examples": [],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "BranchDomainUpdate",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/vercel-domain/type",
+          "signatures": ["interface BranchDomainUpdate"],
+          "summary": "",
+          "examples": [],
+          "members": [
+            {
+              "name": "event",
+              "type": "\"create\" | \"delete\"",
+              "optional": false,
+              "summary": "`create` adds the domain; `delete` removes it.",
+              "default": ""
+            },
+            {
+              "name": "domain",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "branch",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "project",
+              "type": "string",
+              "optional": false,
+              "summary": "Vercel project id (`prj_…`).",
+              "default": ""
+            },
+            {
+              "name": "team",
+              "type": "string",
+              "optional": false,
+              "summary": "Vercel team id (`team_…`).",
+              "default": ""
+            },
+            {
+              "name": "token",
+              "type": "string",
+              "optional": false,
+              "summary": "A Vercel token allowed to manage the project's domains.",
+              "default": ""
+            },
+            {
+              "name": "fetch",
+              "type": "Fetch",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    },
+    {
+      "name": "vercel-project-file",
+      "summary": "",
+      "exports": [
+        {
+          "name": "vercelProjectFile",
+          "kind": "function",
+          "import": "@sharadox/git-hub-action-library/vercel-project-file",
+          "signatures": ["vercelProjectFile(properties: VercelProjectFileInput): string"],
+          "summary": "The text of `.vercel/project.json`, which `vercel build` needs to build a project: the project's settings from the\nVercel API, written without `vercel pull`, so none of the project's variables (runtime secrets) reach the runner's\ndisk. The build doesn't install again (continuous integration did) and runs the site's own `build` script, never a\nTurborepo build: Turborepo's cache key leaves out the branch, so it would replay another branch's build, with that\nbranch's addresses. A `vercel.json` that would install or build with Turborepo is refused, naming the key.",
+          "examples": [
+            "writeFileSync(\".vercel/project.json\", vercelProjectFile({ project, team: \"team_…\", scripts: [\"build\"] }));"
+          ],
+          "members": [],
+          "deprecated": null
+        },
+        {
+          "name": "VercelProject",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/vercel-project-file/type",
+          "signatures": ["interface VercelProject"],
+          "summary": "The project settings the Vercel API gives (`GET /v9/projects/<id>`), the ones a build reads.",
+          "examples": [],
+          "members": [
+            {
+              "name": "id",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "name",
+              "type": "string",
+              "optional": false,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "framework",
+              "type": "string | null",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "nodeVersion",
+              "type": "string | null",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "rootDirectory",
+              "type": "string | null",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "outputDirectory",
+              "type": "string | null",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "directoryListing",
+              "type": "boolean",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "devCommand",
+              "type": "string | null",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "VercelConfiguration",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/vercel-project-file/type",
+          "signatures": ["interface VercelConfiguration"],
+          "summary": "The commands a repository's `vercel.json` may set.",
+          "examples": [],
+          "members": [
+            {
+              "name": "installCommand",
+              "type": "string",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            },
+            {
+              "name": "buildCommand",
+              "type": "string",
+              "optional": true,
+              "summary": "",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        },
+        {
+          "name": "VercelProjectFileInput",
+          "kind": "interface",
+          "import": "@sharadox/git-hub-action-library/vercel-project-file/type",
+          "signatures": ["interface VercelProjectFileInput"],
+          "summary": "What `.vercel/project.json` is written from.",
+          "examples": [],
+          "members": [
+            {
+              "name": "project",
+              "type": "VercelProject",
+              "optional": false,
+              "summary": "The project, from the Vercel API.",
+              "default": ""
+            },
+            {
+              "name": "team",
+              "type": "string",
+              "optional": false,
+              "summary": "The Vercel team (`team_…`).",
+              "default": ""
+            },
+            {
+              "name": "scripts",
+              "type": "readonly string[]",
+              "optional": false,
+              "summary": "The names of the repository's package.json scripts.",
+              "default": ""
+            },
+            {
+              "name": "configuration",
+              "type": "VercelConfiguration",
+              "optional": true,
+              "summary": "The repository's `vercel.json`, when it has one.",
+              "default": ""
+            }
+          ],
+          "deprecated": null
+        }
+      ]
+    }
+  ]
+}

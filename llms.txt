@@ -1,36 +1,295 @@
 # @sharadox/git-hub-action-library
 
-> Reusable GitHub Actions and TypeScript functions for a three-level branch flow: `<feature>.development` → `development` → `index` (production). Branch names double as subdomains.
+> Reusable GitHub Actions for the Sharadox branch flow (index, development, <feature>.development): check branch names, verify with pnpm and Turborepo, serve branch domains on Vercel and publish to npm.
 
-## Actions (use as job steps; check names stay your job names)
-- `Sharadox/git-hub-action-library/branch-flow@v0.1.0`: fails on branch names outside the flow and wrong merge directions. Inputs: production-branch (index), integration-branch (development).
-- `Sharadox/git-hub-action-library/verify@v0.1.0`: checkout, same-branch linking (library-link-run: unreleased @sharadox libraries built from the same-named branch, else development, and package.json pointed at them with file:; index takes npm releases; private ones over ssh with library-deploy-keys; cached per branch), pnpm install (npm-install-token for private packages on npm; the lockfile updated when linked), `turbo run <tasks>`, the browser tests (test:end-to-end) in a Turborepo run of their own. Inputs: tasks, browser ("true" installs Playwright Chromium), shard ("2/4": one Playwright shard, part of the cache key; one results artifact per shard), browser-test-selection ("all" default; "changed": on a <feature>.development branch whose change since development is only browser test files and snapshots, runs just those files with Playwright after restoring the build, outside the cache; anything else, and linked libraries, run the whole suite), npm-install-token, library-deploy-keys, turborepo-token, turborepo-team, turborepo-remote-cache-signature-key.
-- `Sharadox/git-hub-action-library/deploy@v0.5.0`: links the libraries as verify does, then builds the pushed branch on the runner (`vercel build`, the site's own build script, never Turborepo) and deploys it with `vercel deploy --prebuilt`: index → production, development and `<feature>.development` → preview on the branch domain, Dependabot → nothing. Sets the Vercel system variables a build reads and NEXT_DEPLOYMENT_ID; links the project from the API (no vercel pull); skips an unchanged build (deployment key: Turborepo build hash or the commit tree, plus vercel.json) unless force is "true". Refuses a vercel.json installCommand or a Turborepo buildCommand. Inputs: base-domain, vercel-project-id, vercel-team-id, vercel-token (environment only), npm-install-token, library-deploy-keys, force.
-- `Sharadox/git-hub-action-library/branch-domain@v0.1.0`: on create/delete of `<feature>.development`, adds/removes `<feature>.development.<base-domain>` on Vercel. Inputs: base-domain (empty = skip), integration-branch, vercel-project-id, vercel-team-id, vercel-token.
-- `Sharadox/git-hub-action-library/publish@v0.1.0`: on tag `v<version>` on production, links private libraries from their release tags, checks, packs with the tag's own package.json, publishes to npm (Trusted Publishing when npm-token is empty; provenance for public; npm-publish "false" skips npm), creates a GitHub release with the package. Inputs: tasks, npm-token, npm-publish, library-deploy-keys, npm-install-token (read-only, for private dependencies; the install step alone gets it), turborepo-*. Job needs `permissions: { contents: write, id-token: write }`.
-- `Sharadox/git-hub-action-library/prerelease-delete@v0.3.0` (called `prerelease-cleanup` up to v0.2.2): on delete of `<feature>.development`, `npm dist-tag rm <name> <feature>` (prereleases stopped in 0.5.0; this clears older features' tags) (versions stay; development's tag stays). Inputs: npm-token (empty = Trusted Publishing: its configuration must allow npm dist-tag; npm 11.21 is installed). Job needs `permissions: { id-token: write }`.
+Full documentation: https://sharadox.com/en/documentation/git-hub-action-library
 
-## Functions (npm: @sharadox/git-hub-action-library)
-- branch: parseBranch(branch, names?) → { kind: "production" | "integration" | "feature" (feature) | "dependabot" | "invalid" }; DEFAULT_BRANCH_NAMES = { production: "index", integration: "development" }
-- branch-flow: checkBranchFlow({ branch, target?, names? }) → string[] problems
-- branch-domain: branchDomain(branch, baseDomain, names?) → string | undefined
-- release-tag: checkReleaseTag({ tag, version, isPrivate, onProduction }) → string[]
-- vercel-domain: updateBranchDomain({ event: "create" | "delete", domain, branch, project, team, token, fetch? })
-- deployment-plan: deploymentPlan({ branch, commit, owner, repository, baseDomain, runId, runAttempt, names? }) → { target, address, environment, buildArguments, deployArguments } | undefined
-- vercel-project-file: vercelProjectFile({ project, team, scripts, configuration? }) → .vercel/project.json text (throws on a vercel.json that installs or builds with Turborepo)
-- deploy-run: runDeploy(environment, write, system): the deploy action → exit code
-- check-run: runChecks(environment, write, system): the verify action's check step (TASKS, SHARD, BROWSER_TEST_SELECTION, GITHUB_REF_NAME, LIBRARY_LINKED) → exit code; browser tests run even when another check failed
-- browser-test-select: browserTestSelect(changed, testFiles) → test files to run, or null (whole suite); fileFilter(path) → escaped, end-anchored Playwright file filter
-- install-run: runInstall(environment, system): pnpm install --frozen-lockfile (--no-frozen-lockfile when LIBRARY_LINKED), the npm token through a removed settings file → exit code; installPlan(environment, name?) → { args, environment, settings? }
-- library-link: planLibraryLinks({ branch, manifest, lockfile, privateRepositories, folders? }, source) → { libraries (dependencies first), versions, notes, dependencies }; linkReference(branch, references); latestRelease(references); follows(range, latest); lockfileVersion(lockfile, name)
-- library-link-run: runLibraryLink(environment, write, system) → { linked, originalManifest? } (GITHUB_REF_NAME, LIBRARY_LINK_FOLDER, LIBRARY_DEPLOY_KEYS, LIBRARY_PRIVATE_REPOSITORIES, LIBRARY_LINK_FOLDERS, LIBRARY_LINK_PRUNE; writes LIBRARY_LINKED to GITHUB_ENV, built and key to GITHUB_OUTPUT); rewriteManifest(text, specs); deployKeyRepositories(text)
-- library-link-git: createGitLinkSystem({ folder, environment, deployKeys, token? }, spawn, files) → the git side (references, read, tree, readFolder, build, buildFolder, close); repositoryAddress(repository, deployKeys); GITHUB_HOST_KEY
-- action-output: reportErrors(errors, write) → exit code; reportNotice(message, write)
-- prerelease: distTagOf(branch) → "development" | feature | null (throws for version-like feature names or "latest")
-- prerelease-run: runDistTag(environment, write, files?) (BRANCH; outputs tag, name of a deleted feature)
-- release-check-run: runReleaseCheck(environment, write, readPackage?): the publish action's tag check (TAG, ON_PRODUCTION) → exit code
-- branch-flow-run: runBranchFlow(environment, write): the branch-flow action (BRANCH, TARGET, PRODUCTION_BRANCH, INTEGRATION_BRANCH) → exit code
-- branch-domain-run: runBranchDomain(environment, write, fetch?): the branch-domain action (adds or removes <feature>.development.<BASE_DOMAIN> on Vercel) → exit code
+Reusable GitHub Actions for one branch flow, used by every Sharadox repository and open to anyone:
 
-## License
-Sharadox Open Source License 0.3.0: LICENSE.md names it and links the Portuguese original (source/license/portuguese.md, binding) and the English translation (source/license/english.md).
+```
+<feature>.development  ──squash──▶  development  ──merge──▶  index (production)
+```
+
+- `index` is production, `development` integrates finished features, and each piece of work has its own `<feature>.development` branch.
+- Branch names are subdomains. A repository with a base domain serves `index` on `<domain>`, `development` on `development.<domain>` and `<feature>.development` on `<feature>.development.<domain>`.
+- The production and integration names are inputs, so other teams can use `main` and `staging`.
+
+| Action              | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `branch-flow`       | Fails when a branch name is outside the flow, or a pull request merges the wrong way.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `verify`            | Checks out, checks that package.json `engines.node` names the current Node.js LTS (`.node-version` is `lts/*`), links the libraries (same-branch linking, below), installs with pnpm (with private packages on npm, using a read-only npm token) and runs Turborepo tasks, the browser tests (`test:end-to-end`) in a Turborepo run of their own. `shard` (`2/4`) runs one shard of the browser tests (Playwright's `--shard`, part of the cache key, so `development` replays each shard). `browser-test-selection: changed` runs, on a `<feature>.development` branch whose change since `development` is only browser test files and their screenshots, just those files (outside the cache, after restoring the build); any other change, linked libraries and every other branch run the whole suite. It can install Playwright's Chromium (on its own when Ubuntu's package mirrors are unreachable, as the runner image already has its libraries) and keep the test results on failure (one artifact per shard). |
+| `deploy`            | Links the libraries as `verify` does, then builds the pushed branch once on the runner and deploys that build to Vercel (`vercel build`, then `vercel deploy --prebuilt`), so Vercel never builds: `index` to production, `development` and each feature to a preview served on its branch domain; Dependabot branches never deploy. Vercel sets its system variables only when it builds itself, so the action sets the ones a build reads (`VERCEL_ENV`, `VERCEL_GIT_COMMIT_REF`, `VERCEL_BRANCH_URL`, `VERCEL_PROJECT_PRODUCTION_URL`…) and a `NEXT_DEPLOYMENT_ID` of its own, for Skew Protection. It links the project from the Vercel API (no `vercel pull`, so no runtime secret reaches the disk), and skips a branch whose build would be the same as its last ready deployment unless `force` is `"true"`.                                                                                                                                                                                                     |
+| `branch-domain`     | On branch create/delete, adds or removes `<feature>.development.<base-domain>` on a Vercel project. Deployments are kept; Vercel expires them.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `publish`           | On a `v<version>` tag on production: checks the tag, runs the checks, publishes to npm (provenance for public packages, Trusted Publishing when no token is given; `npm-publish: "false"` keeps a private package off npm) and attaches the package, packed with the tag's own package.json, to a GitHub release.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `prerelease-delete` | When a `<feature>.development` branch is deleted: deletes its dist-tag (npm keeps the versions) with Trusted Publishing when no token is given. `development`'s tag stays. Prereleases are no longer published (same-branch linking replaced them in 0.5.0): this only clears the tags of features from before.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+Until version 0.3.0, `prerelease-delete` was called `prerelease-cleanup` (tags up to v0.2.2 keep that folder). The tool's workflow generator (`sharadox-tool/source/workflow-file`, which writes `uses: …/prerelease-cleanup@…`) switches to `…/prerelease-delete@…` together with the first released tag that has it.
+
+The check names stay `Branch flow` and `Verify`, because the actions are steps inside your own jobs, so rulesets requiring those checks keep working. A sharded suite runs `verify` in several jobs (the checks, then a matrix of browser test shards with `fail-fast: false`, so every shard runs to the end), and one last job named `Verify` passes only when they all did.
+
+## Same-branch linking
+
+On `<feature>.development` and `development`, `verify`, `deploy` and `publish` take unreleased library work straight
+from GitHub, so no prerelease ever goes to npm. Before the install, the link step (`library-link-run`) looks at every
+`@sharadox/<repository>` dependency and development dependency:
+
+- a library whose branch of the same name exists (else its `development`) and differs from its last release (its files, workflows aside) is
+  checked out, built against the libraries linked below it (their own dependencies first), packed into
+  `../library-link/<repository>-<key>.tgz` (the key: its commit and its package.json) and the repository's
+  package.json points at it (`file:`), in the run's checkout only; the install then updates the lockfile;
+- a library whose branch is exactly its last release (the same files as its `v<version>` tag, workflows aside) stays as the lockfile has
+  it, as on index;
+- a dependent held on an older line (`^0.32.6` when 0.54.1 is out) stays at its locked release;
+- on `index` (and tags, and Dependabot's branches) everything comes from npm as locked.
+- a repository with `library-link: "false"` (a site on hold) takes releases on every branch, as index does.
+
+Private libraries, which are not on npm, are reached over ssh with read-only deploy keys (`library-deploy-keys`, a JSON
+object of repository → private key, given to the link step alone, through an ssh agent, GitHub's host key pinned) and
+built from their branch, or from the release tag the lockfile names wherever a release is taken. When anything is
+linked, the whole browser test suite runs and the step summary lists what was linked. Built libraries are kept in the
+branch's Actions cache, so a later run rebuilds only what changed. Paths are written from the repository, so
+Turborepo's cache keys (and the deploy key) change with every linked commit and never replay stale library code.
+
+## Use
+
+```yaml
+# .github/workflows/continuous-integration.yml
+name: Continuous integration
+on:
+  push:
+  pull_request:
+    branches: [index, development]
+jobs:
+  branch-flow:
+    name: Branch flow
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Sharadox/git-hub-action-library/branch-flow@v0.1.0
+  verify:
+    name: Verify
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Sharadox/git-hub-action-library/verify@v0.1.0
+        with:
+          tasks: format:check lint type-check test:unit build test:end-to-end
+          browser: "true"
+          npm-install-token: ${{ secrets.NPM_INSTALL_TOKEN }}
+          turborepo-token: ${{ secrets.TURBOREPO_TOKEN }}
+          turborepo-team: ${{ vars.TURBOREPO_TEAM }}
+          turborepo-remote-cache-signature-key: ${{ secrets.TURBOREPO_REMOTE_CACHE_SIGNATURE_KEY }}
+```
+
+```yaml
+# .github/workflows/branch-domain.yml
+name: Branch domain
+on: [create, delete]
+jobs:
+  domain:
+    name: Branch domain
+    if: github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Sharadox/git-hub-action-library/branch-domain@v0.1.0
+        with:
+          base-domain: ${{ vars.BASE_DOMAIN }}
+          vercel-project-id: ${{ vars.VERCEL_PROJECT_ID }}
+          vercel-team-id: ${{ vars.VERCEL_TEAM_ID }}
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+```
+
+```yaml
+# .github/workflows/publish.yml
+name: Publish
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  id-token: write
+jobs:
+  publish:
+    name: Publish
+    runs-on: ubuntu-latest
+    steps:
+      - uses: Sharadox/git-hub-action-library/publish@v0.1.0
+```
+
+A repository that installs private packages from npm passes its read-only `npm-install-token` to `verify`, `deploy` and
+`publish` alike; one that links private libraries passes `library-deploy-keys` the same way: each gives it to the install step alone (the publish step gets `npm-token`). All inputs, with defaults,
+are in each action's `action.yml`. Every secret and variable belongs to the calling repository; none is shared between repositories.
+
+## The code behind the actions
+
+The decisions are plain TypeScript functions in `source/`, published to npm as `@sharadox/git-hub-action-library`. Use them in your own tools:
+
+| Import                                                            | Exports                                                                                                                                                             |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@sharadox/git-hub-action-library/branch`                         | `parseBranch(branch, names?)` → production, integration, feature (with its name), dependabot or invalid; `DEFAULT_BRANCH_NAMES`                                     |
+| `…/branch-flow`                                                   | `checkBranchFlow({ branch, target?, names? })` → list of problems                                                                                                   |
+| `…/branch-domain`                                                 | `branchDomain(branch, baseDomain, names?)` → the branch's address, or `undefined`                                                                                   |
+| `…/release-tag`                                                   | `checkReleaseTag({ tag, version, isPrivate, onProduction })` → list of problems                                                                                     |
+| `…/vercel-domain`                                                 | `updateBranchDomain({ event, domain, branch, project, team, token, fetch? })`                                                                                       |
+| `…/deployment-plan`                                               | `deploymentPlan({ branch, commit, owner, repository, baseDomain, runId, runAttempt, names? })` → target, address, build variables and CLI arguments, or `undefined` |
+| `…/vercel-project-file`                                           | `vercelProjectFile({ project, team, scripts, configuration? })` → the text of `.vercel/project.json`                                                                |
+| `…/action-output`                                                 | `reportErrors(errors, write)` → exit code; `reportNotice(message, write)`                                                                                           |
+| `…/branch-flow-run`, `…/branch-domain-run`, `…/release-check-run` | the actions' entry logic, reading environment variables                                                                                                             |
+
+```ts
+import { branchDomain } from "@sharadox/git-hub-action-library/branch-domain";
+
+branchDomain("login.development", "platform.sharadox.com"); // "login.development.platform.sharadox.com"
+```
+
+The actions run the TypeScript directly with the current Node LTS (`--conditions=sharadox-source`), so there's no build step between a change and a tag. Every function has unit tests at 100% coverage (`pnpm test:unit`).
+
+### Also exported
+
+Smaller parts, mostly building blocks of the main exports:
+
+- `…/deploy-run`: runDeploy(environment, write, system): the deploy action (`VERCEL_VERSION`, `DEPLOYMENT_KEY_VERSION`)
+- `…/install-run`: runInstall(environment, system) and installPlan(environment, name?): the install step of `verify` and `deploy` (frozen lockfile, or updated after linking)
+- `…/library-link`: planLibraryLinks(input, source), linkReference(branch, references), latestRelease(references), follows(range, latest), lockfileVersion(lockfile, name): what a branch links
+- `…/library-link-run`: runLibraryLink(environment, write, system), rewriteManifest(text, specs), deployKeyRepositories(text): the link step
+- `…/library-link-git`: createGitLinkSystem(options, spawn, files), repositoryAddress(repository, deployKeys), GITHUB_HOST_KEY: reading and building libraries with git, pnpm and ssh agents
+- `…/check-run`: runChecks(environment, write, system): the check step of `verify` (`TASKS`, `SHARD`, `BROWSER_TEST_SELECTION`, `LIBRARY_LINKED`)
+- `…/browser-test-select`: browserTestSelect(changed, testFiles) → the browser test files a feature push needs, or null for the whole suite; fileFilter(path) → Playwright's file filter for one path
+- `…/prerelease-run`: runDistTag(environment, write, files?): the prerelease-delete action's step
+
+## Install
+
+```sh
+pnpm add @sharadox/git-hub-action-library
+```
+
+## API
+
+Each export in a line: its signature and the first sentence of its JSDoc. Its properties, examples and the rest of its words: https://sharadox.com/en/documentation/git-hub-action-library.
+
+### `@sharadox/git-hub-action-library/action-output`
+
+- `reportErrors(errors: readonly string[], write: Write): number`: Writes each problem as a GitHub error annotation.
+- `reportNotice(message: string, write: Write): void`: Writes a GitHub notice annotation, shown on the workflow run's summary.
+- `type Write = (line: string) => void`: Where action output goes; `console.log` in a workflow, a mock in tests.
+- `type Environment = Readonly<Record<string, string | undefined>>`: Environment variables, as `process.env` holds them.
+
+### `@sharadox/git-hub-action-library/branch`
+
+- `DEFAULT_BRANCH_NAMES: BranchNames`: The Sharadox branch names: `index` is production and `development` integrates features.
+- `parseBranch(branch: string, names?: BranchNames): BranchKind`: Tells what a branch is in the flow: production, integration, a feature (`<feature>.<integration>`), Dependabot's, or invalid.
+- `interface BranchNames`: The two long-lived branches of a repository.
+- `type BranchKind = { kind: "production" } | { kind: "integration" } | { kind: "feature"; feature: string } | { kind: "dependabot" } | { kind: "invalid" }`: What a branch is in the flow.
+
+### `@sharadox/git-hub-action-library/branch-domain`
+
+- `branchDomain(branch: string, baseDomain: string, names?: BranchNames): string | undefined`: The address a branch is served on: the branch name is the subdomain of the repository's base domain.
+
+### `@sharadox/git-hub-action-library/branch-domain-run`
+
+- `runBranchDomain(environment: Environment, write: Write, fetch?: Fetch): Promise<number>`: The branch-domain action: when a `<feature>.<integration>` branch is created or deleted, adds or removes `<feature>.<integration>.<BASE_DOMAIN>` on the Vercel project.
+
+### `@sharadox/git-hub-action-library/branch-flow`
+
+- `checkBranchFlow(properties: BranchFlowCheck): string[]`: Checks a branch against the flow: every branch is production, integration, `<feature>.<integration>` or Dependabot's; only integration merges into production; only features and Dependabot merge into integration.
+- `interface BranchFlowCheck`: A push (no target) or a pull request from `branch` into `target`.
+
+### `@sharadox/git-hub-action-library/branch-flow-run`
+
+- `runBranchFlow(environment: Environment, write: Write): number`: The branch-flow action: reads `BRANCH`, `TARGET` (empty on pushes), `PRODUCTION_BRANCH` and `INTEGRATION_BRANCH` and reports any problem.
+
+### `@sharadox/git-hub-action-library/browser-test-select`
+
+- `browserTestSelect(changed: string[] | null, testFiles: string[]): string[] | null`: The browser tests a feature push needs, from the files it changed since development: when it changed only browser test files and their screenshots, those test files (a screenshot counts for every test file of its folder, which share the snapshot folder); otherwise null, the whole suite.
+- `fileFilter(path: string): string`: A test file as the regular expression Playwright's command line matches files with: every special character escaped (`[locale]`), and the end anchored, so `end-to-end-test.ts` never picks its folder's `visual-end-to-end-test.ts`.
+
+### `@sharadox/git-hub-action-library/check-run`
+
+- `runChecks(environment: Environment, write: Write, system: CheckSystem): number`: Runs a repository's checks through Turborepo: the tasks in `TASKS` (space-separated), then the browser tests (`test:end-to-end`) in a Turborepo run of their own, so Playwright's arguments reach them alone.
+- `interface CheckSystem`: How the checks reach the outside world (replaced in tests).
+
+### `@sharadox/git-hub-action-library/deploy-run`
+
+- `VERCEL_VERSION: "69.12.0"`: The Vercel CLI every deployment uses, pinned so a new release can't change a deployment unannounced.
+- `DEPLOYMENT_KEY_VERSION: "1"`: Part of every deployment key: raised when the way a build is made changes, so every branch deploys again.
+- `runDeploy(environment: Environment, write: Write, system: DeploySystem): Promise<number>`: The deploy action: builds the pushed branch once on the runner and deploys that build to Vercel (`vercel build`, then `vercel deploy --prebuilt`), so Vercel never builds.
+- `interface RunResult`: What a program run by the deploy action gives back.
+- `interface DeploySystem`: How the deploy action reaches the outside world (replaced in tests).
+
+### `@sharadox/git-hub-action-library/deployment-plan`
+
+- `deploymentPlan(properties: DeploymentInput): DeploymentPlan | undefined`: How continuous integration builds a branch and sends the build to Vercel (`vercel build`, then `vercel deploy --prebuilt`): the production branch to production, `development` and each feature to a preview on its own subdomain; Dependabot's and invalid branches never deploy (undefined).
+- `interface DeploymentInput`: What a deployment is made from: the pushed branch and commit, the repository, and the site's domain.
+- `interface DeploymentPlan`: How a branch is built and deployed on Vercel.
+
+### `@sharadox/git-hub-action-library/install-run`
+
+- `installPlan(environment: Environment, name?: string): InstallPlan`: How a repository's dependencies are installed: pnpm with Husky's hooks off, the lockfile frozen, or updated after same-branch linking (`LIBRARY_LINKED` is `"true"`: package.json then points at the linked libraries).
+- `runInstall(environment: Environment, system: InstallSystem): number`: Installs a repository's dependencies (`installPlan`), the npm token's settings file removed right after, even when the install fails (on the self-hosted runner the work folder stays between runs).
+- `interface InstallSystem`: How the install reaches the outside world (replaced in tests).
+- `interface InstallPlan`: One install: pnpm's arguments, its variables, and the npm token's settings file when there is a token.
+
+### `@sharadox/git-hub-action-library/library-link`
+
+- `linkReference(branch: string, references: Record<string, string>): string | undefined`: The branch of a library a branch links: on `<feature>.development` the library's branch of the same name when it has one, else its `development`; on `development` its `development`; on every other branch (index, Dependabot's) none, as releases come from npm there.
+- `lockfileVersion(lockfile: string | null, name: string): string | undefined`: The version a pnpm lockfile resolves one of the repository's own dependencies to (its `importers` entry), or undefined without a lockfile or an entry.
+- `latestRelease(references: Readonly<Record<string, string>>): string | undefined`: A library's last release: its highest `v<major>.<minor>.<patch>` tag (prerelease tags left out), or undefined when it was never released.
+- `follows(range: string | undefined, latest: string | undefined): boolean`: Whether a dependent's range for a library follows the library's work: it takes the last release (`^`, `~`, `>=` or the exact version), or pins a prerelease, or the library was never released (or the range isn't one of those).
+- `planLibraryLinks(input: LinkInput, source: LinkSource): Promise<LinkPlan>`: Plans how a branch takes its
+- `interface Manifest`: The parts of a package.json that linking reads and rewrites.
+- `interface LibraryFiles`: What a commit (or a local folder) holds for linking: its package.json, its pnpm-lock.yaml (null without one).
+- `interface LinkSource`: Where linking reads libraries from (GitHub through git, or local folders; replaced in tests).
+- `interface LinkedLibrary`: A library a branch builds from its source instead of taking it from npm.
+- `interface LinkPlan`: What a branch links: the libraries to build (dependencies first) and the released versions taken from npm.
+- `interface LinkInput`: What planning needs besides the source.
+
+### `@sharadox/git-hub-action-library/library-link-git`
+
+- `GITHUB_HOST_KEY: "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"`: GitHub's published ed25519 host key: ssh to github.com trusts this one alone.
+- `repositoryAddress(repository: string, deployKeys: Readonly<Record<string, string>>): string`: Where git reaches a Sharadox repository: over ssh when there is a deploy key for it, else over https.
+- `createGitLinkSystem(options: GitLinkOptions, spawn: Spawn, files: GitFiles): GitLinkSystem`: Linking's GitHub side (`LinkSource` and the builds), through git and pnpm.
+- `interface CommandResult`: What a program run gives back: its exit code, and what it printed when asked (`capture`).
+- `type Spawn = (command: string, args: string[], options: { cwd?: string; environment: Environment; input?: string; capture?: boolean }) => Promise<CommandResult>`: Runs a program (replaced in tests): in `cwd`, with exactly these variables, `input` on its stdin.
+- `interface GitFiles`: The file operations git linking needs (replaced in tests).
+- `interface GitLinkOptions`: How git linking reaches GitHub.
+- `type GitLinkSystem = Pick<LinkSystem, "references" | "read" | "tree" | "readFolder" | "build" | "buildFolder"> & { close: () => Promise<void> }`: Linking's GitHub side: reading and building libraries with git, pnpm and ssh agents (`close` stops the agents).
+
+### `@sharadox/git-hub-action-library/library-link-run`
+
+- `DEFAULT_LINK_FOLDER: "../library-link"`: Where the built libraries go, from the repository, unless `LIBRARY_LINK_FOLDER` says otherwise.
+- `rewriteManifest(text: string, specs: Readonly<Record<string, string>>): string`: A package.json with some dependencies (and development dependencies) pointed elsewhere: `file:` a built library.
+- `deployKeyRepositories(text: string | undefined): string[]`: The repositories a `LIBRARY_DEPLOY_KEYS` secret opens: a JSON object of repository name → read-only deploy key (private key).
+- `runLibraryLink(environment: Environment, write: Write, system: LinkSystem): Promise<LinkResult>`: Same-branch linking, the first step of every install in continuous integration (and of the tool's `worktree-link`): plans the
+- `interface LibraryBuild`: One library to build: checked out (or its local folder), its package.json replaced, built and packed.
+- `interface LinkSystem extends LinkSource`: How linking reaches the outside world (replaced in tests).
+- `interface LinkResult`: What linking did to the repository.
+
+### `@sharadox/git-hub-action-library/prerelease`
+
+- `distTagOf(branch: string): string | null`: The npm dist-tag a branch's prereleases went under (until 2027-01, when same-branch linking replaced them): `development` for the integration branch, the feature's name for `<feature>.development`, none for anything else (production publishes real versions from its tags).
+
+### `@sharadox/git-hub-action-library/prerelease-run`
+
+- `interface PrereleaseFiles`: How the prerelease-delete step touches files: package.json and the step's outputs (replaced in tests).
+- `runDistTag(environment: Environment, write: Write, files?: PrereleaseFiles): number`: The prerelease-delete action's first step, when a branch is deleted: outputs the dist-tag its prereleases went under (`tag`) and the package's `name`, so the tag can be deleted; nothing for branches without prereleases.
+
+### `@sharadox/git-hub-action-library/release-check-run`
+
+- `runReleaseCheck(environment: Environment, write: Write, readPackage?: () => string): number`: The publish action's first step: checks `TAG` against package.json and `ON_PRODUCTION` ("true" when the tagged commit is on the production branch).
+
+### `@sharadox/git-hub-action-library/release-tag`
+
+- `checkReleaseTag(properties: ReleaseTag): string[]`: Checks a release tag before publishing: it must be on the production branch, equal `v` + package.json's version, and the package must not be private.
+- `interface ReleaseTag`: What is known about a release tag when it is pushed.
+
+### `@sharadox/git-hub-action-library/vercel-domain`
+
+- `updateBranchDomain(properties: BranchDomainUpdate): Promise<void>`: Adds a domain to a Vercel project, served from one git branch, or removes it (a domain already gone counts as removed).
+- `type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; text: () => Promise<string>; j…`: The subset of `fetch` the Vercel calls need, so tests can replace it.
+- `interface BranchDomainUpdate`
+
+### `@sharadox/git-hub-action-library/vercel-project-file`
+
+- `vercelProjectFile(properties: VercelProjectFileInput): string`: The text of `.vercel/project.json`, which `vercel build` needs to build a project: the project's settings from the Vercel API, written without `vercel pull`, so none of the project's variables (runtime secrets) reach the runner's disk.
+- `interface VercelProject`: The project settings the Vercel API gives (`GET /v9/projects/<id>`), the ones a build reads.
+- `interface VercelConfiguration`: The commands a repository's `vercel.json` may set.
+- `interface VercelProjectFileInput`: What `.vercel/project.json` is written from.
