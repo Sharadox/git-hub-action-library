@@ -128,7 +128,8 @@ describe("createGitLinkSystem", () => {
     const system = createGitLinkSystem({ ...options, deployKeys: { private: "PRIVATE KEY" } }, spawn, files);
     await Promise.all([system.references("private"), system.references("private")]);
     await system.close();
-    expect(inputs).toEqual(["PRIVATE KEY"]);
+    // ssh-add refuses a key without its final line break ("error in libcrypto"), as secrets are often stored trimmed.
+    expect(inputs).toEqual(["PRIVATE KEY\n"]);
     expect(texts["/work/known_hosts"]).toBe(`${GITHUB_HOST_KEY}\n`);
     expect(calls).toEqual([
       "$ ssh-agent -a /work/agent/private.sock",
