@@ -4,6 +4,8 @@ on:
   push:
   pull_request:
     branches: [index, development]
+# Telemetry off in every tool that has a switch.
+env: { DO_NOT_TRACK: "1", NEXT_TELEMETRY_DISABLED: "1", TURBO_TELEMETRY_DISABLED: "1", VERCEL_TELEMETRY_DISABLED: "1" }
 concurrency: { group: "${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   branch-flow:

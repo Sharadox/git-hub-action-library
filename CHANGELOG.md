@@ -2,6 +2,10 @@
 
 What changed in each version of `@sharadox/git-hub-action-library`, newest first.
 
+## 0.5.0
+
+New deploy action: builds a branch once on the runner and deploys that build to Vercel with vercel deploy --prebuilt (index to production, development and features to previews on their branch domains, Dependabot never), skipping unchanged builds. verify and deploy share one install step (install-run). The library's own workflows turn telemetry off.
+
 ## 0.4.0
 
 prerelease and publish take npm-install-token, a read-only token for private dependencies, given to the install step alone.
