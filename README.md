@@ -29,11 +29,11 @@ On `<feature>.development` and `development`, `verify`, `deploy` and `publish` t
 from GitHub, so no prerelease ever goes to npm. Before the install, the link step (`library-link-run`) looks at every
 `@sharadox/<repository>` dependency and development dependency:
 
-- a library whose branch of the same name exists (else its `development`) and differs from its last release is
+- a library whose branch of the same name exists (else its `development`) and differs from its last release (its files, workflows aside) is
   checked out, built against the libraries linked below it (their own dependencies first), packed into
   `../library-link/<repository>-<key>.tgz` (the key: its commit and its package.json) and the repository's
   package.json points at it (`file:`), in the run's checkout only; the install then updates the lockfile;
-- a library whose branch is exactly its last release (the same tree as its `v<version>` tag) is taken from npm at that
+- a library whose branch is exactly its last release (the same files as its `v<version>` tag, workflows aside) is taken from npm at that
   version;
 - a dependent held on an older line (`^0.32.6` when 0.54.1 is out) stays at its locked release;
 - on `index` (and tags, and Dependabot's branches) everything comes from npm as locked.

@@ -82,26 +82,27 @@ describe("createGitLinkSystem", () => {
   });
 
   test("reads a commit's package.json, lockfile and tree from a partial clone, fetched once", async () => {
+    const listing = "040000 tree t1\t.github\n100644 blob b1\tpackage.json\n040000 tree t2\tsource\n";
     const { spawn, calls } = shell([
       [/show abc:package\.json/, { output: '{"version":"1.0.0"}' }],
       [/show abc:pnpm-lock\.yaml/, { status: 128 }],
-      [/rev-parse/, { output: "tree1\n" }],
+      [/ls-tree abc/, { output: listing }],
+      [/ls-tree other/, { output: listing.replace("t1", "t9") }],
     ]);
     const system = createGitLinkSystem(options, spawn, disk().files);
-    expect(await system.read("design", "abc")).toEqual({
-      manifest: '{"version":"1.0.0"}',
-      lockfile: null,
-      tree: "tree1",
-    });
-    expect(await system.tree("design", "abc")).toBe("tree1");
+    const read = await system.read("design", "abc");
+    expect(read).toEqual({ manifest: '{"version":"1.0.0"}', lockfile: null, tree: expect.any(String) });
+    // The tree leaves the workflows out: a branch that changed only .github/ is still its release.
+    expect(await system.tree("design", "other")).toBe(read.tree);
     expect(calls).toEqual([
       "$ git init --quiet --bare /work/git/design.git",
       "$ git -C /work/git/design.git remote add origin https://github.com/Sharadox/design.git",
       "$ git -C /work/git/design.git fetch --quiet --depth=1 --filter=blob:none origin abc",
       "$ git -C /work/git/design.git show abc:package.json",
       "$ git -C /work/git/design.git show abc:pnpm-lock.yaml",
-      "$ git -C /work/git/design.git rev-parse abc^{tree}",
-      "$ git -C /work/git/design.git rev-parse abc^{tree}",
+      "$ git -C /work/git/design.git ls-tree abc",
+      "$ git -C /work/git/design.git fetch --quiet --depth=1 --filter=blob:none origin other",
+      "$ git -C /work/git/design.git ls-tree other",
     ]);
   });
 

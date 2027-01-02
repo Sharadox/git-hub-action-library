@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { basename, dirname } from "node:path";
 import type { Environment } from "@sharadox/git-hub-action-library/action-output/type";
 import { installPlan } from "@sharadox/git-hub-action-library/install-run";
@@ -141,11 +142,12 @@ export function createGitLinkSystem(options: GitLinkOptions, spawn: Spawn, files
     });
     return result.status === 0 ? result.output : null;
   };
+  /** What a commit's files are, its workflows left out (`.github/` changes no package): its top level, hashed. */
   const tree = async (repository: string, commit: string) => {
     await fetch(repository, commit);
-    return (
-      await run(repository, "git", ["-C", clone(repository), "rev-parse", `${commit}^{tree}`], { capture: true })
-    ).trim();
+    const listing = await run(repository, "git", ["-C", clone(repository), "ls-tree", commit], { capture: true });
+    const kept = listing.split("\n").filter((line) => line && !line.endsWith("\t.github"));
+    return createHash("sha256").update(kept.join("\n")).digest("hex");
   };
 
   /** Packs a folder into the tarball's path (pnpm pack names the file itself: it is moved there). */
