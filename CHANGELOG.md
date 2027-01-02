@@ -4,7 +4,7 @@ What changed in each version of `@sharadox/git-hub-action-library`, newest first
 
 ## 0.5.0
 
-New deploy action: builds a branch once on the runner and deploys that build to Vercel with vercel deploy --prebuilt (index to production, development and features to previews on their branch domains, Dependabot never), skipping unchanged builds. verify and deploy share one install step (install-run). The library's own workflows turn telemetry off.
+New deploy action: builds a branch once on the runner and deploys that build to Vercel with vercel deploy --prebuilt (index to production, development and features to previews on their branch domains, Dependabot never), skipping unchanged builds. verify and deploy share one install step (install-run). The library's own workflows turn telemetry off. verify runs the browser tests in a Turborepo run of their own (check-run): one Playwright shard with `shard`, only the changed browser test files on a feature branch with `browser-test-selection: changed`, and one results artifact per shard.
 
 ## 0.4.0
 
